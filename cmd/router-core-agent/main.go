@@ -32,6 +32,7 @@ type options struct {
 	openrouterModel         string
 	openrouterFallbackModel string
 	openrouterKeyEnv        string
+	allowNoKey              bool
 	question                string
 	serveAddr               string
 	dryRun                  bool
@@ -84,17 +85,15 @@ func parseFlags(args []string) (options, error) {
 	opts := options{
 		routerCoreURL: "http://127.0.0.1:8484",
 		// Default: GMI Cloud direct (api.gmi-serving.com). Override
-		// with --openrouter-url to use OpenRouter or any other
-		// OpenAI-compatible chat-completions endpoint.
+		// with --openrouter-url to use Ollama, OpenAI, OpenRouter, or
+		// any other OpenAI-compatible chat-completions endpoint.
 		openrouterURL: "https://api.gmi-serving.com/v1/chat/completions",
 		// Default model: MiniMax M3 served by GMICloud. Override
-		// with --model to use a different one (e.g. M2.7 for lower
-		// latency, or any other chat-completions-compatible model).
+		// with --model to use a different one.
 		openrouterModel: envOrDefault("GMI_MODEL", "MiniMaxAI/MiniMax-M3"),
-		// Fallback model: M2.7. If M3 returns a transient error
+		// Fallback model: M2.7. If primary returns a transient error
 		// (5xx, timeout, connection reset), the agent retries
-		// once with this model. Override with GMI_FALLBACK_MODEL
-		// to a different chat-completions model.
+		// once with this model.
 		openrouterFallbackModel: envOrDefault("GMI_FALLBACK_MODEL", "MiniMaxAI/MiniMax-M2.7"),
 		// Override the default key variable with GMI_KEY_ENV or --key-env.
 		openrouterKeyEnv: envOrDefault("GMI_KEY_ENV", "GMI_SERVING_API_KEY"),
@@ -102,12 +101,13 @@ func parseFlags(args []string) (options, error) {
 	}
 	fs.StringVar(&opts.routerCoreURL, "router-core-url", opts.routerCoreURL, "URL local de router-core serve")
 	fs.StringVar(&opts.openrouterURL, "openrouter-url", opts.openrouterURL, "URL de Chat Completions (cualquier endpoint compatible con OpenAI)")
-	fs.StringVar(&opts.openrouterModel, "model", opts.openrouterModel, "identificador del modelo (e.g. MiniMaxAI/MiniMax-M3 o minimax/minimax-m3:free)")
-	fs.StringVar(&opts.openrouterFallbackModel, "model-fallback", opts.openrouterFallbackModel, "modelo de fallback si M3 falla (e.g. MiniMaxAI/MiniMax-M2.7)")
+	fs.StringVar(&opts.openrouterModel, "model", opts.openrouterModel, "identificador del modelo (e.g. qwen2.5:7b, gpt-4o-mini, MiniMaxAI/MiniMax-M3)")
+	fs.StringVar(&opts.openrouterFallbackModel, "model-fallback", opts.openrouterFallbackModel, "modelo de fallback opcional si el primario falla")
 	fs.StringVar(&opts.openrouterKeyEnv, "key-env", opts.openrouterKeyEnv, "variable de entorno que contiene la clave")
+	fs.BoolVar(&opts.allowNoKey, "allow-no-key", false, "permitir consultas sin API key (para endpoints locales como Ollama)")
 	fs.StringVar(&opts.question, "question", "", "pregunta del usuario, o - para leer stdin")
 	fs.StringVar(&opts.serveAddr, "serve", "", "expone la API del chat en esta dirección loopback, por ejemplo 127.0.0.1:8585")
-	fs.BoolVar(&opts.dryRun, "dry-run", false, "usa el agente determinista sin llamar a OpenRouter")
+	fs.BoolVar(&opts.dryRun, "dry-run", false, "usa el agente determinista sin llamar al proveedor LLM")
 	fs.DurationVar(&opts.timeout, "timeout", opts.timeout, "tiempo máximo por consulta")
 	if err := fs.Parse(args); err != nil {
 		return options{}, err
@@ -313,9 +313,10 @@ func executeQuestion(parent context.Context, opts options, question string) (age
 	logf("pregunta=%q", question)
 
 	apiKey := strings.TrimSpace(os.Getenv(opts.openrouterKeyEnv))
+	allowNoKey := opts.allowNoKey || validateLoopbackURL(opts.openrouterURL) == nil
 	var result agentResult
 	var err error
-	if opts.dryRun || apiKey == "" {
+	if opts.dryRun || (apiKey == "" && !allowNoKey) {
 		result, err = runStub(ctx, routerClient, opts, question, nil)
 	} else {
 		result, err = runLive(ctx, opts, routerClient, apiKey, question)
@@ -584,7 +585,9 @@ func runLiveOnce(ctx context.Context, opts options, routerClient *routerCoreClie
 		if err != nil {
 			return agentResult{}, err
 		}
-		request.Header.Set("Authorization", "Bearer "+apiKey)
+		if apiKey != "" {
+			request.Header.Set("Authorization", "Bearer "+apiKey)
+		}
 		request.Header.Set("Content-Type", "application/json")
 		// OpenRouter-specific tracking headers. These are no-ops
 		// on api.gmi-serving.com; including them there is harmless

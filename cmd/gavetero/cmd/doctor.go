@@ -150,25 +150,69 @@ func checkConfig() checkResult {
 }
 
 func checkCredentials() checkResult {
-	if env := os.Getenv(envVarName); env != "" {
+	cfg, hasCfg := readConfig()
+	if hasCfg && cfg.Provider != "" {
+		preset, ok := lookupProvider(cfg.Provider)
+		if cfg.NoKey || (ok && !preset.RequiresAPIKey) || isLoopbackEndpointURL(cfg.BaseURL) {
+			return checkResult{
+				state:  "ok",
+				name:   "AI provider",
+				detail: fmt.Sprintf("%s (%s, no API key required)", cfg.Provider, cfg.Model),
+			}
+		}
+		keyEnv := cfg.KeyEnv
+		if keyEnv == "" && ok {
+			keyEnv = preset.EnvVar
+		}
+		if keyEnv != "" && strings.TrimSpace(os.Getenv(keyEnv)) != "" {
+			return checkResult{
+				state:  "ok",
+				name:   "AI provider",
+				detail: fmt.Sprintf("%s (from %s env var)", cfg.Provider, keyEnv),
+			}
+		}
+		if ok && preset.KeyringAccount != "" {
+			if v, err := keyring.Get(keyringService, preset.KeyringAccount); err == nil && strings.TrimSpace(v) != "" {
+				return checkResult{
+					state:  "ok",
+					name:   "AI provider",
+					detail: fmt.Sprintf("%s (from OS credential store)", cfg.Provider),
+				}
+			}
+		}
 		return checkResult{
-			state:  "ok",
-			name:   "GMI key",
-			detail: "from " + envVarName + " env var",
+			state:  "warn",
+			name:   "AI provider",
+			detail: fmt.Sprintf("%s configured without key (gvt inspect and gvt mcp still work)", cfg.Provider),
+			action: "run `gvt connect` to store a key or switch to local Ollama",
+		}
+	}
+
+	for _, env := range []struct{ name, label string }{
+		{envVarName, "gmi"},
+		{"OPENAI_API_KEY", "openai"},
+		{"OPENROUTER_API_KEY", "openrouter"},
+	} {
+		if strings.TrimSpace(os.Getenv(env.name)) != "" {
+			return checkResult{
+				state:  "ok",
+				name:   "AI provider",
+				detail: fmt.Sprintf("%s (from %s env var)", env.label, env.name),
+			}
 		}
 	}
 	if v, err := keyring.Get(keyringService, keyringAccount); err == nil && v != "" {
 		return checkResult{
 			state:  "ok",
-			name:   "GMI key",
-			detail: "from OS credential store (service=" + keyringService + ")",
+			name:   "AI provider",
+			detail: "gmi (from OS credential store)",
 		}
 	}
 	return checkResult{
 		state:  "warn",
-		name:   "GMI key",
-		detail: "not configured (router observations still work, gvt ask will not)",
-		action: "run `gvt setup` to store the key in the OS credential store",
+		name:   "AI provider",
+		detail: "not configured (gvt inspect and gvt mcp work without an API key)",
+		action: "run `gvt connect` to pick Ollama (local), OpenAI, OpenRouter, or GMI",
 	}
 }
 

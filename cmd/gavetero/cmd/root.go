@@ -31,14 +31,13 @@ func NewRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "gavetero",
 		Aliases: []string{"gvt"},
-		Short:   "Understand your home network, with the help of an LLM",
-		Long: `gavetero turns a legacy consumer router into typed local observations
-that you (or an AI agent) can investigate.
+		Short:   "Read-only CLI, local API, and MCP server for your home router",
+		Long: `Gavetero gives your home router (modern or old, no firmware flashing)
+a clean CLI, local HTTP API, and built-in MCP server for AI assistants.
 
-The runtime is read-only: it never changes the router. The
-model decides what to inspect; the local runtime decides which
-operations exist. Unknown is reported as unknown, never as
-false.`,
+It only looks and never touches: strictly read-only, stays on your
+local network, and tells you straight when a setting cannot be checked
+instead of guessing "safe".`,
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -48,6 +47,7 @@ false.`,
 	root.SetErr(os.Stderr)
 
 	root.AddCommand(newVersionCmd())
+	root.AddCommand(newConnectCmd())
 	root.AddCommand(newSetupCmd())
 	root.AddCommand(newAskCmd())
 	root.AddCommand(newInspectCmd())
