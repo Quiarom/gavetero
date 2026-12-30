@@ -47,6 +47,7 @@ func newAskCmd() *cobra.Command {
 		noFallback          bool
 		model               string
 		fallbackModel       string
+		baseURL             string
 		timeoutSec          int
 		verboseAgent        bool
 		live                bool
@@ -57,36 +58,26 @@ func newAskCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "ask <question>",
-		Short: "Investigate a network question with MiniMax M3",
-		Long: `ask sends a question to the local MiniMax M3 agent and prints
-the answer. The local runtime (router-core) is started
-automatically in mock mode (fixture files, no physical router
-required) for the duration of this command. --dry-run uses
-the deterministic agent without contacting GMI Cloud.
+		Short: "Ask a plain-language question about your router",
+		Long: `ask sends a question to your configured AI provider (Ollama local,
+OpenAI, OpenRouter, GMI Cloud, or any custom OpenAI-compatible
+endpoint) using Gavetero's strictly read-only router observations.
 
-With --live --host X, the runtime talks to a real router at
-X. The same HTTP API exposes the router's observations to
-gavetero ask.
+By default, router-core runs against the built-in sample router so
+you can try it without hardware. Pass --live --host <ip> to inspect
+a real router on your LAN. --dry-run runs offline without calling
+any LLM.
 
-Output modes:
+Configure your provider once with:
 
-  human   the answer and a short summary of the tool calls
-  json    the full JSON object returned by the agent
-  jsonl   one compact chat result per line, with observations in steps[].result
+  gvt connect
 
-The default model is MiniMaxAI/MiniMax-M3, served by GMI
-Cloud. The fallback model is MiniMaxAI/MiniMax-M2.7 when
-the primary fails with a transient error.
-
-Resolution order for the API key (GMI):
-
-  1. GMI_SERVING_API_KEY environment variable
-  2. OS credential store entry (set by gvt setup)
-  3. none: ask returns a clean actionable error`,
-		Example: `  gvt ask "Is my network exposed?"
-  gvt ask "What is my Wi-Fi state?" --output json
-  gvt ask "List connected devices" --output jsonl
-  gvt ask "..." --dry-run         # does not contact GMI`,
+Tip: If you use Claude Code, Cursor, Hermes, or OpenClaw, you can
+run ` + "`gvt mcp`" + ` instead and skip configuring any extra API key.`,
+		Example: `  gvt ask "Is my Wi-Fi exposed?"
+  gvt ask "Who is connected?" --live --host 192.168.1.1 --router-password-stdin
+  gvt ask "Is my Wi-Fi exposed?" --dry-run
+  gvt ask "List connected devices" --output json`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			question := strings.Join(args, " ")
@@ -97,7 +88,10 @@ Resolution order for the API key (GMI):
 				MockMode:            mockMode,
 				NoFallback:          noFallback,
 				Model:               model,
+				ModelChanged:        cmd.Flags().Changed("model"),
 				FallbackModel:       fallbackModel,
+				FallbackChanged:     cmd.Flags().Changed("fallback-model"),
+				BaseURL:             baseURL,
 				Timeout:             time.Duration(timeoutSec) * time.Second,
 				VerboseAgent:        verboseAgent,
 				Live:                live,
@@ -111,27 +105,29 @@ Resolution order for the API key (GMI):
 	cmd.Flags().StringVar(&output, "output", "human",
 		"output format: human, json, jsonl")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false,
-		"use the deterministic offline agent (does not call GMI)")
+		"use the deterministic offline agent (no LLM call)")
 	cmd.Flags().BoolVar(&mockMode, "mock", true,
 		"start router-core in mock mode (default)")
 	cmd.Flags().BoolVar(&noFallback, "no-fallback", false,
-		"disable the M2.7 fallback; fail on the primary model only")
+		"disable fallback model retries")
 	cmd.Flags().StringVar(&model, "model", defaultModel,
-		"primary model identifier")
+		"primary model identifier (overrides config.toml)")
+	cmd.Flags().StringVar(&baseURL, "base-url", "",
+		"OpenAI-compatible chat-completions URL (overrides config.toml)")
 	cmd.Flags().BoolVar(&live, "live", false,
-		"connect to a real router (default uses mock fixture files)")
+		"connect to a real router (default uses sample router data)")
 	cmd.Flags().StringVar(&host, "host", "",
-		"router address for --live mode (e.g. 192.168.0.1)")
+		"router address for --live mode (e.g. 192.168.1.1)")
 	cmd.Flags().StringVar(&routerUser, "router-user", "admin",
 		"username for router admin login (used with --live)")
 	cmd.Flags().BoolVar(&routerPasswordStdin, "router-password-stdin", false,
 		"read the router admin password from stdin (used with --live)")
 	cmd.Flags().StringVar(&fallbackModel, "fallback-model", defaultFallbackModel,
-		"fallback model identifier (used when primary fails with a transient error)")
+		"optional fallback model identifier")
 	cmd.Flags().IntVar(&timeoutSec, "timeout", defaultTimeoutSec,
 		"overall timeout in seconds for the ask operation")
 	cmd.Flags().BoolVar(&verboseAgent, "verbose-agent", false,
-		"print the agent's stderr (tool call trace) to the gavetero stderr")
+		"print the agent's stderr (tool call trace) to gavetero stderr")
 	return cmd
 }
 
@@ -142,7 +138,10 @@ type askOptions struct {
 	MockMode            bool
 	NoFallback          bool
 	Model               string
+	ModelChanged        bool
 	FallbackModel       string
+	FallbackChanged     bool
+	BaseURL             string
 	Timeout             time.Duration
 	VerboseAgent        bool
 	Live                bool
@@ -159,11 +158,22 @@ func runAsk(stdout, stderr io.Writer, opts askOptions) error {
 		return fmt.Errorf("--mock=false requires --live --host X")
 	}
 
-	// 1. Resolve the API key. Precedence: env > keyring > error.
-	keyEnv, apiKey, err := resolveAPIKey()
-	if err != nil && !opts.DryRun {
+	// 1. Resolve provider, endpoint, model, and optional/required API key.
+	rt, err := resolveProviderRuntime(opts.Model, opts.FallbackModel, opts.ModelChanged, opts.FallbackChanged)
+	if opts.BaseURL != "" {
+		rt.BaseURL = opts.BaseURL
+		if isLoopbackEndpointURL(rt.BaseURL) {
+			rt.AllowNoKey = true
+		}
+	}
+	if err != nil && !opts.DryRun && !rt.AllowNoKey {
 		return err
 	}
+	keyEnv := rt.KeyEnv
+	apiKey := rt.APIKey
+	opts.Model = rt.Model
+	opts.FallbackModel = rt.FallbackModel
+	opts.BaseURL = rt.BaseURL
 
 	// 2. Find the binaries.
 	routerBin, err := findRouterCoreBin()
@@ -220,7 +230,7 @@ func runAsk(stdout, stderr io.Writer, opts askOptions) error {
 	}
 
 	// 5. Start the router-core-agent sidecar.
-	agentCmd := exec.CommandContext(ctx, agentBin, buildAgentServeArgs(opts, agentAddr, routerURL, keyEnv)...)
+	agentCmd := exec.CommandContext(ctx, agentBin, buildAgentServeArgs(opts, agentAddr, routerURL, keyEnv, rt.AllowNoKey)...)
 	if opts.VerboseAgent {
 		agentCmd.Stderr = stderr
 	} else {
@@ -389,7 +399,7 @@ func buildRouterServeArgs(opts askOptions, addr string) []string {
 // buildAgentServeArgs returns the argv slice for the
 // router-core-agent sidecar. router-core-agent is a flag-driven
 // binary (no subcommand); all options are passed as flags.
-func buildAgentServeArgs(opts askOptions, addr, routerURL, keyEnv string) []string {
+func buildAgentServeArgs(opts askOptions, addr, routerURL, keyEnv string, allowNoKey bool) []string {
 	args := []string{
 		"--router-core-url", routerURL,
 		"--serve", addr,
@@ -397,6 +407,12 @@ func buildAgentServeArgs(opts askOptions, addr, routerURL, keyEnv string) []stri
 		"--model", opts.Model,
 		"--timeout", fmt.Sprintf("%ds", int(opts.Timeout.Seconds())),
 		"--key-env", keyEnv,
+	}
+	if opts.BaseURL != "" {
+		args = append(args, "--openrouter-url", opts.BaseURL)
+	}
+	if allowNoKey {
+		args = append(args, "--allow-no-key")
 	}
 	if opts.DryRun {
 		args = append(args, "--dry-run")

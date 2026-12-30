@@ -24,36 +24,45 @@ import (
 
 func newIntegrationsCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "integrations <install|list> [target]",
-		Short: "Install the Gavetero skill into an agent's skill directory",
-		Long: `Manage Gavetero integrations with other agents.
+		Use:   "integrations <install|list|mcp> [target]",
+		Short: "Install the Gavetero skill or print MCP setup for your AI assistant",
+		Long: `Manage Gavetero integrations with AI coding assistants and agents.
 
 Subcommands:
 
-  gvt integrations install <hermes|opencode>
-      Copy the embedded Gavetero skill into the agent's skill
-      directory. The skill becomes available as a slash
-      command (Hermes) or as a name-activatable tool
-      (OpenCode, OMP).
+  gvt integrations install <claude-code|cursor|hermes|opencode|openclaw|omp>
+      Copy the embedded Gavetero skill into the agent's skill directory.
 
   gvt integrations list
-      List the install directories known to gavetero and
-      whether the skill is currently present.`,
-		Example: `  gvt integrations install opencode
+      List known skill directories and whether the skill is installed.
+
+  gvt integrations mcp [claude-code|cursor|hermes|opencode|openclaw|json]
+      Print a ready-to-paste MCP server configuration for gvt mcp
+      (strictly read-only, zero extra API keys required).`,
+		Example: `  gvt integrations install claude-code
+  gvt integrations install cursor
   gvt integrations install hermes
+  gvt integrations mcp claude-code
+  gvt integrations mcp json
   gvt integrations list`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch args[0] {
 			case "install":
 				if len(args) < 2 {
-					return errors.New("usage: gvt integrations install <hermes|opencode>")
+					return errors.New("usage: gvt integrations install <claude-code|cursor|hermes|opencode|openclaw|omp>")
 				}
 				return runIntegrationsInstall(cmd.OutOrStdout(), args[1])
 			case "list":
 				return runIntegrationsList(cmd.OutOrStdout())
+			case "mcp":
+				target := "json"
+				if len(args) >= 2 {
+					target = args[1]
+				}
+				return runIntegrationsMCP(cmd.OutOrStdout(), target)
 			default:
-				return fmt.Errorf("unknown subcommand %q (want install or list)", args[0])
+				return fmt.Errorf("unknown subcommand %q (want install, list, or mcp)", args[0])
 			}
 		},
 	}
@@ -81,12 +90,17 @@ func runIntegrationsInstall(stdout io.Writer, target string) error {
 }
 
 func runIntegrationsList(stdout io.Writer) error {
+	home := homeDir()
 	targets := []struct {
 		name string
 		path string
 	}{
-		{"hermes", filepath.Join(homeDir(), ".hermes", "skills", "gavetero", "SKILL.md")},
-		{"opencode", filepath.Join(homeDir(), ".config", "opencode", "skills", "gavetero", "SKILL.md")},
+		{"claude-code", filepath.Join(home, ".claude", "skills", "gavetero", "SKILL.md")},
+		{"cursor", filepath.Join(home, ".cursor", "skills", "gavetero", "SKILL.md")},
+		{"hermes", filepath.Join(home, ".hermes", "skills", "gavetero", "SKILL.md")},
+		{"opencode", filepath.Join(home, ".config", "opencode", "skills", "gavetero", "SKILL.md")},
+		{"openclaw", filepath.Join(home, ".openclaw", "skills", "gavetero", "SKILL.md")},
+		{"omp", filepath.Join(home, ".omp", "skills", "gavetero", "SKILL.md")},
 	}
 	fmt.Fprintln(stdout, "Gavetero skill install status:")
 	fmt.Fprintln(stdout, "------------------------------")
@@ -96,20 +110,54 @@ func runIntegrationsList(stdout io.Writer) error {
 		if err == nil {
 			state = "installed"
 		}
-		fmt.Fprintf(stdout, "  %-10s %-12s %s\n", t.name, state, t.path)
+		fmt.Fprintf(stdout, "  %-12s %-14s %s\n", t.name, state, t.path)
 	}
+	fmt.Fprintln(stdout, "")
+	fmt.Fprintln(stdout, "Tip: run `gvt integrations mcp` to connect Gavetero directly via MCP (no extra API key needed).")
 	return nil
+}
+
+func runIntegrationsMCP(stdout io.Writer, target string) error {
+	switch target {
+	case "claude-code", "claude":
+		fmt.Fprintln(stdout, "# Connect Gavetero MCP to Claude Code (sample router by default, read-only):")
+		fmt.Fprintln(stdout, "claude mcp add gavetero -- gvt mcp")
+		fmt.Fprintln(stdout, "")
+		fmt.Fprintln(stdout, "# Or point to a real router on your LAN:")
+		fmt.Fprintln(stdout, "claude mcp add gavetero -e GAVETERO_ROUTER_PASSWORD=your-password -- gvt mcp --live --host 192.168.1.1")
+		return nil
+	case "cursor", "claude-desktop", "hermes", "opencode", "openclaw", "json":
+		fmt.Fprintln(stdout, `{
+  "mcpServers": {
+    "gavetero": {
+      "command": "gvt",
+      "args": ["mcp"]
+    }
+  }
+}`)
+		return nil
+	default:
+		return fmt.Errorf("unknown MCP target %q (want claude-code, cursor, hermes, opencode, openclaw, or json)", target)
+	}
 }
 
 func integrationTargetDir(target string) (string, error) {
 	home := homeDir()
 	switch target {
+	case "claude-code", "claude":
+		return filepath.Join(home, ".claude", "skills", "gavetero"), nil
+	case "cursor":
+		return filepath.Join(home, ".cursor", "skills", "gavetero"), nil
 	case "hermes":
 		return filepath.Join(home, ".hermes", "skills", "gavetero"), nil
 	case "opencode":
 		return filepath.Join(home, ".config", "opencode", "skills", "gavetero"), nil
+	case "openclaw":
+		return filepath.Join(home, ".openclaw", "skills", "gavetero"), nil
+	case "omp":
+		return filepath.Join(home, ".omp", "skills", "gavetero"), nil
 	default:
-		return "", fmt.Errorf("unknown integration target %q (want hermes or opencode)", target)
+		return "", fmt.Errorf("unknown integration target %q (want claude-code, cursor, hermes, opencode, openclaw, or omp)", target)
 	}
 }
 
