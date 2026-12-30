@@ -142,8 +142,8 @@ func checkConfig() checkResult {
 		return checkResult{
 			state:  "warn",
 			name:   "config location",
-			detail: cfgPath + " (missing)",
-			action: "run `gvt setup`",
+			detail: cfgPath + " (not created yet — optional)",
+			action: "run `gvt connect` if you want to configure `gvt ask` (CLI & MCP work without it)",
 		}
 	}
 	return checkResult{state: "ok", name: "config location", detail: cfgPath}

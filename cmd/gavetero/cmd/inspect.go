@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -263,7 +264,7 @@ func renderInspectHuman(stdout io.Writer, observations map[string]domain.Observa
 		fmt.Fprintln(stdout, "------")
 		for _, k := range []string{"vendor", "model", "hardwareVersion", "firmwareVersion", "managementAddress", "authenticated", "provenance"} {
 			if v, ok := device[k]; ok {
-				fmt.Fprintf(stdout, "  %-18s %v\n", k, v)
+				fmt.Fprintf(stdout, "  %-18s %v\n", k, flattenValueInspect(v))
 			}
 		}
 		fmt.Fprintln(stdout)
@@ -273,7 +274,7 @@ func renderInspectHuman(stdout io.Writer, observations map[string]domain.Observa
 		fmt.Fprintln(stdout, "------")
 		for _, k := range []string{"reachable", "wanStatus", "uptimeSeconds", "provenance"} {
 			if v, ok := status[k]; ok {
-				fmt.Fprintf(stdout, "  %-18s %v\n", k, v)
+				fmt.Fprintf(stdout, "  %-18s %v\n", k, flattenValueInspect(v))
 			}
 		}
 		fmt.Fprintln(stdout)
@@ -281,20 +282,39 @@ func renderInspectHuman(stdout io.Writer, observations map[string]domain.Observa
 	if len(caps) > 0 {
 		fmt.Fprintln(stdout, "Capabilities")
 		fmt.Fprintln(stdout, "------------")
-		order := []string{
-			"device", "status", "clients",
-			"wireless", "wireless_security",
-			"wps", "wps_state",
-			"dmz", "dmz_state",
-			"upnp", "upnp_state",
-			"remote_management",
-			"forwarding", "forwarding_rules",
+		// Collapse known alias pairs so human output stays concise while
+		// preserving canonical capability names (matching the web dashboard).
+		aliasGroups := []struct {
+			canonical string
+			aliases   []string
+		}{
+			{"device", nil},
+			{"status", nil},
+			{"clients", nil},
+			{"wireless", []string{"wireless_security"}},
+			{"wps", []string{"wps_state"}},
+			{"dmz", []string{"dmz_state"}},
+			{"upnp", []string{"upnp_state"}},
+			{"remote-management", []string{"remote_management"}},
+			{"forwarding", []string{"forwarding_rules"}},
 		}
 		seen := map[string]bool{}
-		for _, k := range order {
-			if v, ok := caps[k]; ok {
-				fmt.Fprintf(stdout, "  %-22s %s\n", k, inspectStateLabel(v, opts))
-				seen[k] = true
+		for _, g := range aliasGroups {
+			val, ok := caps[g.canonical]
+			if !ok {
+				for _, a := range g.aliases {
+					if av, aok := caps[a]; aok {
+						val, ok = av, true
+						break
+					}
+				}
+			}
+			if ok {
+				fmt.Fprintf(stdout, "  %-22s %s\n", g.canonical, inspectStateLabel(val, opts))
+			}
+			seen[g.canonical] = true
+			for _, a := range g.aliases {
+				seen[a] = true
 			}
 		}
 		extras := []string{}
@@ -303,10 +323,9 @@ func renderInspectHuman(stdout io.Writer, observations map[string]domain.Observa
 				extras = append(extras, k)
 			}
 		}
-		if len(extras) > 0 {
-			for _, k := range extras {
-				fmt.Fprintf(stdout, "  %-22s %s\n", k, inspectStateLabel(caps[k], opts))
-			}
+		sort.Strings(extras)
+		for _, k := range extras {
+			fmt.Fprintf(stdout, "  %-22s %s\n", k, inspectStateLabel(caps[k], opts))
 		}
 		fmt.Fprintln(stdout)
 	}

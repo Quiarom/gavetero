@@ -678,6 +678,16 @@ func stubSequence(question string) []string {
 	}
 }
 
+func looksSpanish(question string) bool {
+	q := strings.ToLower(question)
+	for _, marker := range []string{"¿", "¡", "está", "quién", "quien", "mi red", "expuest", "conectad", "dispositiv", "segur"} {
+		if strings.Contains(q, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 func runStub(ctx context.Context, routerClient *routerCoreClient, opts options, question string, steps []observationStep) (agentResult, error) {
 	sequence := stubSequence(question)
 	for _, name := range sequence {
@@ -688,7 +698,20 @@ func runStub(ctx context.Context, routerClient *routerCoreClient, opts options, 
 		steps = append(steps, stepFromObservation("get_security", observed))
 	}
 
-	answer := fmt.Sprintf("Modo de demostración: revisé las observaciones disponibles en router-core sin llamar a MiniMax. "+
-		"Para obtener un análisis de MiniMax M3, configura %s y vuelve a consultar sin --dry-run.", opts.openrouterKeyEnv)
+	var answer string
+	if looksSpanish(question) {
+		answer = fmt.Sprintf(
+			"Modo sin conexión (--dry-run): revisé las observaciones de solo lectura disponibles sin llamar a ningún LLM. "+
+				"Para obtener un análisis completo con IA, ejecuta `gvt connect` (Ollama local, OpenAI, OpenRouter o %s), "+
+				"usa `gvt mcp` con tu asistente, y vuelve a consultar sin --dry-run.",
+			opts.openrouterKeyEnv,
+		)
+	} else {
+		answer = fmt.Sprintf(
+			"Dry-run mode: checked the available read-only router observations offline without calling an LLM. "+
+				"To get an AI analysis, run `gvt connect` (local Ollama, OpenAI, OpenRouter, or set %s) or use `gvt mcp` with your assistant, then rerun without --dry-run.",
+			opts.openrouterKeyEnv,
+		)
+	}
 	return agentResult{Answer: answer, Model: opts.openrouterModel, Mode: "stub", Steps: steps}, nil
 }
