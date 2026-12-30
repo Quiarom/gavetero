@@ -20,8 +20,10 @@ builds:
       - CGO_ENABLED=0
     goos:
       - linux
+      - darwin
     goarch:
       - amd64
+      - arm64
     mod_timestamp: "{{ .CommitTimestamp }}"
     flags:
       - -trimpath
@@ -50,6 +52,11 @@ archives:
       - CHANGELOG.md
       - NOTICE
 
+sboms:
+  - artifacts: archive
+    documents:
+      - "{{ .ArtifactName }}.sbom.spdx.json"
+
 checksum:
   name_template: checksums.txt
   algorithm: sha256
@@ -67,16 +74,25 @@ release:
   github:
     owner: Quiarom
     name: gavetero
-  draft: true
+  draft: false
   header: |
     ## Gavetero {{ .Tag }}
 
+    Read-only CLI, local API, and MCP server for your home router.
+
     [Full changelog](https://github.com/Quiarom/gavetero/compare/{{ .PreviousTag }}...{{ .Tag }})
   footer: |
-    ## Install
+    ## Install (Linux & macOS — amd64 / arm64)
 
     ```sh
     curl -sSf https://raw.githubusercontent.com/Quiarom/gavetero/{{ .Tag }}/install.sh | GAVETERO_VERSION={{ .Tag }} bash
+    ```
+
+    Then try it in 10 seconds (no router or API key needed):
+
+    ```sh
+    gvt inspect
+    gvt integrations mcp claude-code
     ```
 
   prerelease: '{{ .Prerelease }}'

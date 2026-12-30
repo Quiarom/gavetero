@@ -11,8 +11,8 @@
 #   (none)                           - install the latest stable release
 #
 # Behavior:
-#   1. Detects the platform (prebuilt: linux/amd64 only).
-#   2. Downloads the matching prebuilt binary.
+#   1. Detects the platform (prebuilt: linux/darwin x amd64/arm64).
+#   2. Downloads the matching prebuilt binary and verifies SHA-256 checksum.
 #   3. Installs to ~/.local/bin/gavetero + symlink to gvt.
 #   4. If ~/.local/bin is not on PATH, prints one line to add to the shell rc.
 #   5. Verifies the install with `gvt version`.
@@ -44,15 +44,11 @@ detect_platform() {
     darwin) os="darwin" ;;
     *) echo "No prebuilt binary exists for OS ${os}." >&2; return 1 ;;
   esac
-  if [ "${os}_${arch}" != "linux_amd64" ]; then
-    echo "No prebuilt binary exists for ${os}/${arch}." >&2
-    return 1
-  fi
   echo "${os}_${arch}"
 }
 
 verify_archive() {
-  local archive="$1" checksums="$2" name="$3" expected actual
+  local archive="$1" checksums="$2" name="$3" expected actual expected_lc actual_lc
   expected="$(awk -v name="${name}" '$2 == name || $2 == "*" name { print $1 }' "${checksums}")"
   if [[ ! "${expected}" =~ ^[[:xdigit:]]{64}$ ]]; then
     echo "Checksum verification failed: missing or invalid entry for ${name}." >&2
@@ -67,7 +63,9 @@ verify_archive() {
     return 1
   fi
   actual="${actual%% *}"
-  if [ "${actual,,}" != "${expected,,}" ]; then
+  actual_lc="$(printf '%s' "${actual}" | tr '[:upper:]' '[:lower:]')"
+  expected_lc="$(printf '%s' "${expected}" | tr '[:upper:]' '[:lower:]')"
+  if [ "${actual_lc}" != "${expected_lc}" ]; then
     echo "Checksum verification failed: SHA-256 mismatch for ${name}." >&2
     return 1
   fi
