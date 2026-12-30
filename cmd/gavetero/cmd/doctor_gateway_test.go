@@ -57,3 +57,30 @@ func TestDefaultGatewayNoDefaultRoute(t *testing.T) {
 		t.Fatal("expected error with no default route, got nil")
 	}
 }
+
+func TestDefaultGatewayFromDarwinRouteOutput(t *testing.T) {
+	sample := `   route to: default
+destination: default
+       mask: default
+    gateway: 192.168.0.1
+  interface: en0
+      flags: <UP,GATEWAY,DONE,STATIC,PRCLONING,GLOBAL>
+`
+	gw, err := defaultGatewayFromDarwinRouteOutput(sample)
+	if err != nil {
+		t.Fatalf("defaultGatewayFromDarwinRouteOutput: %v", err)
+	}
+	if gw != "192.168.0.1" {
+		t.Fatalf("got %q, want %q", gw, "192.168.0.1")
+	}
+}
+
+func TestDefaultGatewayFromDarwinRouteOutputMissing(t *testing.T) {
+	sample := `   route to: default
+destination: default
+  interface: utun3
+`
+	if _, err := defaultGatewayFromDarwinRouteOutput(sample); err == nil {
+		t.Fatal("expected error when macOS route output has no IPv4 gateway")
+	}
+}

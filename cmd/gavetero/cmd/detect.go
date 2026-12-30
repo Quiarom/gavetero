@@ -117,8 +117,9 @@ type routerProbe struct {
 }
 
 func probeRouter(host string) routerProbe {
-	probe := routerProbe{Host: host, AdapterAvailable: "tplinkwr841v8"}
+	probe := routerProbe{Host: host, AdapterAvailable: "tplinkwr841v8, sercomm"}
 	// Basic reachability check.
+	scheme := "http"
 	conn, err := net.DialTimeout("tcp", host+":80", 2*time.Second)
 	if err != nil {
 		// Try HTTPS on 443.
@@ -126,54 +127,113 @@ func probeRouter(host string) routerProbe {
 		if err != nil {
 			return probe
 		}
-		conn.Close()
+		scheme = "https"
 	}
-	probe.Reachable = true
-	// Heuristic: fetch /login.htm and look for a TP-Link
-	// signature. If present, Gavetero can try the userRpm
-	// recipe; otherwise the user has to add an adapter.
+	conn.Close()
+	return probeRouterBaseURL(host, fmt.Sprintf("%s://%s", scheme, host))
+}
+
+func probeRouterBaseURL(host, baseURL string) routerProbe {
+	probe := routerProbe{
+		Host:             host,
+		Reachable:        true,
+		AdapterAvailable: "tplinkwr841v8, sercomm",
+	}
 	client := &http.Client{Timeout: tplinkUserRpmTimeout}
-	resp, err := client.Get(fmt.Sprintf("http://%s%s", host, tplinkUserRpmProbePath))
-	if err != nil {
+
+	// 1. Check Sercomm gateway JSON endpoint (/data/user_lang.json).
+	if body, ok := fetchProbeText(client, baseURL+"/data/user_lang.json"); ok {
+		if strings.Contains(body, "fw_version") || strings.Contains(body, "encryption_key") || strings.Contains(body, "salt") {
+			probe.ManagementUI = "Sercomm JSON gateway"
+			probe.FamilyHint = "sercomm"
+			probe.Recommended = []string{
+				"Sercomm adapter is built-in (experimental): try `gvt inspect --live --host " + host + " --router-password-stdin`",
+				"If your model differs, capture a sanitized fixture and open a 'New Router Support' issue on GitHub",
+			}
+			return probe
+		}
+	}
+
+	// 2. Check modern TP-Link (Archer / Deco web UI) at /webpages/login.html or root.
+	if body, ok := fetchProbeText(client, baseURL+"/webpages/login.html"); ok {
+		if strings.Contains(body, "TP-Link") || strings.Contains(body, "TP-LINK") || strings.Contains(body, "su.min.js") || strings.Contains(body, "Archer") {
+			probe.ManagementUI = "modern TP-Link web UI"
+			probe.FamilyHint = "tplink-modern"
+			probe.Recommended = []string{
+				"Modern TP-Link (Archer/Deco) adapter is on the roadmap — help us ship it by sharing a sanitized capture in GitHub Issue #3",
+				"Meanwhile, try `gvt inspect` (built-in sample router) or `gvt mcp` with Claude/Cursor",
+			}
+			return probe
+		}
+	}
+
+	// 3. Check classic TP-Link userRpm (/login.htm) and root fallback (/).
+	text, ok := fetchProbeText(client, baseURL+tplinkUserRpmProbePath)
+	if !ok {
+		text, ok = fetchProbeText(client, baseURL+"/")
+	}
+	if !ok {
 		return probe
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return probe
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<10))
-	if err != nil {
-		return probe
-	}
-	text := string(body)
+
+	lower := strings.ToLower(text)
 	switch {
-	case strings.Contains(text, "TP-LINK") || strings.Contains(text, "TP-Link"):
-		probe.ManagementUI = "login page"
+	case strings.Contains(lower, "archer") || (strings.Contains(lower, "tp-link") && strings.Contains(lower, "webpages")):
+		probe.ManagementUI = "modern TP-Link web UI"
+		probe.FamilyHint = "tplink-modern"
+		probe.Recommended = []string{
+			"Modern TP-Link (Archer/Deco) adapter is on the roadmap — help us ship it by sharing a sanitized capture in GitHub Issue #3",
+			"Meanwhile, try `gvt inspect` (built-in sample router) or `gvt mcp` with Claude/Cursor",
+		}
+	case strings.Contains(lower, "tp-link") || strings.Contains(lower, "wr841"):
+		probe.ManagementUI = "TP-Link login page"
 		probe.FamilyHint = "tplink-userrpm"
 		probe.Recommended = []string{
-			"run gvt ask \"<your question>\" with a tplinkwr841v8-compatible password to extract observations",
-			"if the response is empty, capture the login page with scripts/capture-router-page.sh and add a new adapter under internal/adapters/<vendor>",
+			"Run `gvt inspect --live --host " + host + " --router-password-stdin` (read-only)",
+			"Or connect your AI assistant via `gvt mcp --live --host " + host + " --router-password-stdin`",
 		}
-	case strings.Contains(text, "Huawei") || strings.Contains(text, "HUAWEI"):
-		probe.ManagementUI = "login page"
+	case strings.Contains(lower, "asus") || strings.Contains(lower, "asuswrt"):
+		probe.ManagementUI = "ASUS router web UI"
+		probe.FamilyHint = "asus"
+		probe.Recommended = []string{
+			"Gavetero does not have an ASUS adapter yet — open a 'New Router Support' issue on GitHub to vote or share a sanitized capture",
+		}
+	case strings.Contains(lower, "huawei"):
+		probe.ManagementUI = "Huawei router login page"
 		probe.FamilyHint = "huawei"
 		probe.Recommended = []string{
-			"Gavetero does not have a Huawei adapter yet; capture the login page and add internal/adapters/huawei/",
+			"Gavetero does not have a Huawei adapter yet — open a 'New Router Support' issue on GitHub to vote or share a sanitized capture",
 		}
-	case strings.Contains(text, "Sagemcom") || strings.Contains(text, "FASTWEB"):
-		probe.ManagementUI = "login page"
+	case strings.Contains(lower, "sagemcom") || strings.Contains(lower, "fastweb"):
+		probe.ManagementUI = "Sagemcom router login page"
 		probe.FamilyHint = "sagemcom"
 		probe.Recommended = []string{
-			"Gavetero does not have a Sagemcom adapter; add internal/adapters/sagemcom/ with the login recipe",
+			"Gavetero does not have a Sagemcom adapter yet — open a 'New Router Support' issue on GitHub to vote or share a sanitized capture",
 		}
 	default:
-		probe.ManagementUI = "unknown management UI"
+		probe.ManagementUI = "unknown router web UI"
 		probe.FamilyHint = "unknown"
 		probe.Recommended = []string{
-			"capture the HTML of the management UI with playwright-cli and add an adapter under internal/adapters/<vendor>/",
+			"No built-in adapter matched yet — open a 'New Router Support' issue on GitHub with your router model to help us add it",
 		}
 	}
 	return probe
+}
+
+func fetchProbeText(client *http.Client, targetURL string) (string, bool) {
+	resp, err := client.Get(targetURL)
+	if err != nil {
+		return "", false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return "", false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<10))
+	if err != nil {
+		return "", false
+	}
+	return string(body), true
 }
 
 func renderDetectHuman(stdout io.Writer, host string, p routerProbe) {
@@ -182,9 +242,9 @@ func renderDetectHuman(stdout io.Writer, host string, p routerProbe) {
 	fmt.Fprintln(stdout)
 	if !p.Reachable {
 		fmt.Fprintf(stdout, "  reachability:  not reachable on :80 or :443\n")
-		fmt.Fprintln(stdout, "  adapter:      tplinkwr841v8 (only one shipped today)")
+		fmt.Fprintf(stdout, "  adapters:      %s\n", p.AdapterAvailable)
 		fmt.Fprintln(stdout)
-		fmt.Fprintf(stdout, "  to use Gavetero, the router must be reachable from this host\n")
+		fmt.Fprintf(stdout, "  Make sure your router IP is reachable from this machine (try `ping %s`).\n", host)
 		return
 	}
 	fmt.Fprintf(stdout, "  reachability:  reachable\n")
@@ -194,7 +254,7 @@ func renderDetectHuman(stdout io.Writer, host string, p routerProbe) {
 	if p.FamilyHint != "" {
 		fmt.Fprintf(stdout, "  family hint:   %s\n", p.FamilyHint)
 	}
-	fmt.Fprintf(stdout, "  adapter:       %s (verified)\n", p.AdapterAvailable)
+	fmt.Fprintf(stdout, "  adapters:      %s\n", p.AdapterAvailable)
 	if len(p.Recommended) > 0 {
 		fmt.Fprintln(stdout, "  next steps:")
 		for _, s := range p.Recommended {
