@@ -95,7 +95,7 @@ export function RouterSetup({ onConnected }) {
             </div>
             <div>
               <p className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-primary">
-                router-core desktop
+                gavetero desktop
               </p>
               <h1 className="text-2xl sm:text-3xl font-black uppercase tracking-tight">
                 {SETUP_TEXT.title}

@@ -1,0 +1,37 @@
+name: New Router Support (Vote or Sanitized Capture)
+description: Request support for a modern or older home router (TP-Link Archer, Deco, ASUS, ISP gateway, etc.) or contribute a sanitized capture.
+title: "[Router]: "
+labels: ["enhancement", "help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping expand Gavetero's read-only router support!
+        **Never paste passwords, Wi-Fi PSKs, cookies, session tokens, or public IP addresses.**
+  - type: input
+    id: model
+    attributes:
+      label: Router brand & model
+      description: Example: TP-Link Archer AX55, TP-Link Deco X50, ASUS RT-AX58U, Sercomm AT904X
+      placeholder: "TP-Link Archer AX55 (v1)"
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version (if known)
+      placeholder: "1.3.1 Build 20250410"
+  - type: textarea
+    id: detect
+    attributes:
+      label: Output of `gvt detect --output json`
+      description: Run `gvt detect --output json` on your local network and paste the result here (no credentials are included).
+      render: json
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Sanitization check
+      options:
+        - label: I confirm I did not include router passwords, Wi-Fi PSKs, cookies, or session tokens.
+          required: true
+        - label: I can help test a read-only adapter PR against my router if one is opened.
