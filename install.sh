@@ -3,15 +3,15 @@
 # install.sh - user-facing installer for Gavetero.
 #
 # Usage:
-#   curl -sSf https://raw.githubusercontent.com/Quiarom/router-core/integration/gavetero/install.sh | sh
+#   curl -sSf https://raw.githubusercontent.com/Quiarom/gavetero/main/install.sh | bash
 #
 # Environment variables (set ONE of these):
-#   GAVETERO_VERSION=v0.1.0-alpha.1   - install that release tag
+#   GAVETERO_VERSION=<tag>            - install that release tag
 #   GAVETERO_COMMIT=<sha>             - install that commit (via GitHub Actions artifact)
 #   (none)                           - install the latest stable release
 #
 # Behavior:
-#   1. Detects the platform (linux/darwin, amd64/arm64).
+#   1. Detects the platform (prebuilt: linux/amd64 only).
 #   2. Downloads the matching prebuilt binary.
 #   3. Installs to ~/.local/bin/gavetero + symlink to gvt.
 #   4. If ~/.local/bin is not on PATH, prints one line to add to the shell rc.
@@ -23,7 +23,7 @@
 
 set -euo pipefail
 
-REPO="Quiarom/router-core"
+REPO="Quiarom/gavetero"
 BIN="gavetero"
 DEST="${HOME}/.local/bin"
 
@@ -37,21 +37,48 @@ detect_platform() {
   case "${arch}" in
     x86_64|amd64) arch="amd64" ;;
     aarch64|arm64) arch="arm64" ;;
-    *) echo "unsupported architecture: ${arch}" >&2; return 1 ;;
+    *) echo "No prebuilt binary exists for architecture ${arch}." >&2; return 1 ;;
   esac
   case "${os}" in
     linux) os="linux" ;;
     darwin) os="darwin" ;;
-    *) echo "unsupported OS: ${os}" >&2; return 1 ;;
+    *) echo "No prebuilt binary exists for OS ${os}." >&2; return 1 ;;
   esac
+  if [ "${os}_${arch}" != "linux_amd64" ]; then
+    echo "No prebuilt binary exists for ${os}/${arch}." >&2
+    return 1
+  fi
   echo "${os}_${arch}"
+}
+
+verify_archive() {
+  local archive="$1" checksums="$2" name="$3" expected actual
+  expected="$(awk -v name="${name}" '$2 == name || $2 == "*" name { print $1 }' "${checksums}")"
+  if [[ ! "${expected}" =~ ^[[:xdigit:]]{64}$ ]]; then
+    echo "Checksum verification failed: missing or invalid entry for ${name}." >&2
+    return 1
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "${archive}")" || return 1
+  elif command -v shasum >/dev/null 2>&1; then
+    actual="$(shasum -a 256 "${archive}")" || return 1
+  else
+    echo "Checksum verification requires sha256sum or shasum." >&2
+    return 1
+  fi
+  actual="${actual%% *}"
+  if [ "${actual,,}" != "${expected,,}" ]; then
+    echo "Checksum verification failed: SHA-256 mismatch for ${name}." >&2
+    return 1
+  fi
+  echo "Checksum OK: ${name}"
 }
 
 # ---------------------------------------------------------------------------
 # Resolve the download URL.
 #
 # Priority:
-#   1. GAVETERO_VERSION (e.g. v0.1.0-alpha.1) - GitHub Releases
+#   1. GAVETERO_VERSION (a release tag) - GitHub Releases
 #   2. GAVETERO_COMMIT (e.g. abc1234) - Actions artifact
 #   3. neither - latest release (or fall back to make install-user)
 # ---------------------------------------------------------------------------
@@ -75,7 +102,7 @@ main() {
     echo ""
     echo "This script does not support your platform. Build from source instead:"
     echo "  git clone https://github.com/${REPO}.git"
-    echo "  cd router-core"
+    echo "  cd gavetero"
     echo "  make install-user"
     exit 1
   fi
@@ -100,9 +127,17 @@ main() {
     echo "If you are a developer working in the repo, use:"
     echo "  make install-user"
     echo ""
-    echo "If you are a user, set GAVETERO_VERSION to a published release:"
-    echo "  GAVETERO_VERSION=v0.1.0-alpha.1 curl -sSf .../install.sh | sh"
+    echo "If you are a user, set GAVETERO_VERSION to a tag listed at https://github.com/${REPO}/releases:"
+    echo "  curl -sSf https://raw.githubusercontent.com/${REPO}/main/install.sh | GAVETERO_VERSION=vX.Y.Z bash"
     exit 1
+  fi
+
+  if [ -n "${GAVETERO_VERSION:-}" ] || [ -z "${GAVETERO_COMMIT:-}" ]; then
+    if ! curl -fsSL -o "${tmpdir}/checksums.txt" "${url%/*}/checksums.txt"; then
+      echo "Checksum verification failed: could not download checksums.txt." >&2
+      exit 1
+    fi
+    verify_archive "${tmpdir}/gavetero.tar.gz" "${tmpdir}/checksums.txt" "${BIN}_${platform}.tar.gz"
   fi
 
   # Extract (tarball layout: gavetero + gvt symlink target)
