@@ -4,6 +4,10 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -15,7 +19,9 @@ jobs:
         with:
           go-version: '1.25'
           cache: true
-      - name: Install GoReleaser
+      - name: Install syft (for SPDX SBOMs)
+        uses: anchore/sbom-action/download-syft@v0
+      - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
         with:
           distribution: stable
@@ -24,3 +30,9 @@ jobs:
           args: release --clean --parallelism 1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/checksums.txt
