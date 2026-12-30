@@ -24,6 +24,7 @@ import (
 	"github.com/Quiarom/gavetero/internal/adapters/fixture"
 	"github.com/Quiarom/gavetero/internal/adapters/sercomm"
 	"github.com/Quiarom/gavetero/internal/adapters/tplinkwr841v8"
+	"github.com/Quiarom/gavetero/internal/adapters/upnpigd"
 	"github.com/Quiarom/gavetero/internal/domain"
 	"github.com/Quiarom/gavetero/internal/transport"
 )
@@ -95,6 +96,7 @@ func runServeCommand(args []string) error {
 	timeout := fs.Duration("timeout", 5*time.Second, "per-request timeout to the router")
 	mock := fs.Bool("mock", false, "run against a fixture-backed adapter (no network)")
 	mockPath := fs.String("mock-fixture", "", "path to a synthetic fixture (default: embedded demo)")
+	upnpOnly := fs.Bool("upnp", false, "use universal read-only UPnP IGD discovery (no router password required)")
 	passwordStdin := fs.Bool("password-stdin", false, "read the admin password from stdin (refuses if stdin is a TTY)")
 	username := fs.String("username", "admin", "admin username for the router login")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -117,6 +119,23 @@ func runServeCommand(args []string) error {
 			fixturePath = "embedded demo"
 		}
 		fmt.Fprintf(os.Stderr, "router-core serve: mock mode, fixture=%s\n", fixturePath)
+	} else if *upnpOnly {
+		if !isRFC1918OrLoopback(*host) {
+			return fmt.Errorf("refusing to observe host %q: not loopback/RFC1918", *host)
+		}
+		discoverCtx, discoverCancel := context.WithTimeout(context.Background(), *timeout)
+		descURL, ok := upnpigd.Discover(discoverCtx, *host)
+		discoverCancel()
+		if !ok {
+			return fmt.Errorf("UPnP IGD description not found on %s (enable UPnP or use vendor adapter)", *host)
+		}
+		ua, err := upnpigd.NewFromDescriptionURL(*host, descURL, *timeout)
+		if err != nil {
+			return err
+		}
+		adapter = ua
+		store = &sessionStore{password: nil}
+		fmt.Fprintf(os.Stderr, "router-core serve: using universal UPnP IGD adapter (%s), listening on %s\n", descURL, *addr)
 	} else {
 		if !isRFC1918OrLoopback(*host) {
 			return fmt.Errorf("refusing to observe host %q: not loopback/RFC1918", *host)
@@ -156,10 +175,25 @@ func runServeCommand(args []string) error {
 			loginCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			if err := ta.Login(loginCtx, *username, string(password)); err != nil {
-				return fmt.Errorf("login: %w", err)
+				// Graceful universal read-only fallback for modern routers that
+				// expose UPnP IGD instead of classic TP-Link userRpm.
+				upnpCtx, upnpCancel := context.WithTimeout(context.Background(), 2*time.Second)
+				descURL, ok := upnpigd.Discover(upnpCtx, *host)
+				upnpCancel()
+				if ok {
+					if ua, uerr := upnpigd.NewFromDescriptionURL(*host, descURL, *timeout); uerr == nil {
+						adapter = ua
+						fmt.Fprintf(os.Stderr, "router-core serve: vendor login did not match; using universal UPnP IGD adapter (%s)\n", descURL)
+					} else {
+						return fmt.Errorf("login: %w", err)
+					}
+				} else {
+					return fmt.Errorf("login: %w", err)
+				}
+			} else {
+				adapter = ta
+				fmt.Fprintf(os.Stderr, "router-core serve: using TP-Link WR841N adapter on %s\n", *host)
 			}
-			adapter = ta
-			fmt.Fprintf(os.Stderr, "router-core serve: using TP-Link WR841N adapter on %s\n", *host)
 		}
 
 		fmt.Fprintf(os.Stderr, "router-core serve: authenticated, listening on %s\n", *addr)

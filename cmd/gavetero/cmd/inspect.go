@@ -34,6 +34,7 @@ import (
 type inspectOptions struct {
 	Output              string
 	Live                bool
+	UPnP                bool
 	Host                string
 	RouterUser          string
 	RouterPasswordStdin bool
@@ -43,6 +44,7 @@ func newInspectCmd() *cobra.Command {
 	var (
 		output              string
 		live                bool
+		upnp                bool
 		host                string
 		routerUser          string
 		routerPasswordStdin bool
@@ -54,17 +56,18 @@ func newInspectCmd() *cobra.Command {
 		Long: `Run router-core as a sidecar and query its HTTP API.
 
 By default, the sidecar runs in mock mode and reads embedded
-mock test data. No checkout or router is required.
+sample router data. No checkout or physical router is required.
 
 With --live --host X, the sidecar talks to a real router at
-address X (default port 80). Use --router-user and
---router-password-stdin to provide credentials.
+address X (default port 80). Pass --upnp to use universal
+read-only UPnP IGD discovery (works on many modern routers
+without requiring a router password).
 
 The output uses the four-state vocabulary the API surface
 uses: verified, absent, unsupported_or_unverified, unavailable.`,
 		Example: `  gvt inspect
-  gvt inspect --live --host 192.168.0.1
-  gvt inspect --live --host 192.168.0.1 --router-password-stdin
+  gvt inspect --live --upnp --host 192.168.0.1
+  gvt inspect --live --host 192.168.1.1 --router-password-stdin
   gvt inspect --output json
   gvt inspect --output jsonl`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -75,7 +78,8 @@ uses: verified, absent, unsupported_or_unverified, unavailable.`,
 			}
 			return runInspect(cmd.OutOrStdout(), cmd.ErrOrStderr(), inspectOptions{
 				Output:              output,
-				Live:                live,
+				Live:                live || upnp,
+				UPnP:                upnp,
 				Host:                host,
 				RouterUser:          routerUser,
 				RouterPasswordStdin: routerPasswordStdin,
@@ -85,7 +89,9 @@ uses: verified, absent, unsupported_or_unverified, unavailable.`,
 	cmd.Flags().StringVar(&output, "output", "human",
 		"output format: human, json, jsonl")
 	cmd.Flags().BoolVar(&live, "live", false,
-		"connect to a real router (default uses mock fixture files)")
+		"connect to a real router (default uses sample router data)")
+	cmd.Flags().BoolVar(&upnp, "upnp", false,
+		"use universal read-only UPnP IGD discovery (no router password required)")
 	cmd.Flags().StringVar(&host, "host", "",
 		"router address for --live mode (e.g. 192.168.0.1)")
 	cmd.Flags().StringVar(&routerUser, "router-user", "admin",
@@ -118,11 +124,15 @@ func runInspect(stdout, stderr io.Writer, opts inspectOptions) error {
 			return fmt.Errorf("reserve loopback port: %w", lerr)
 		}
 		sidecarArgs = []string{"serve", "--host", opts.Host, "--addr", addr}
-		if opts.RouterUser != "" {
-			sidecarArgs = append(sidecarArgs, "--username", opts.RouterUser)
-		}
-		if opts.RouterPasswordStdin {
-			sidecarArgs = append(sidecarArgs, "--password-stdin")
+		if opts.UPnP {
+			sidecarArgs = append(sidecarArgs, "--upnp")
+		} else {
+			if opts.RouterUser != "" {
+				sidecarArgs = append(sidecarArgs, "--username", opts.RouterUser)
+			}
+			if opts.RouterPasswordStdin {
+				sidecarArgs = append(sidecarArgs, "--password-stdin")
+			}
 		}
 		routerURL = "http://" + addr
 	} else {

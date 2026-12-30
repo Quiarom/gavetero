@@ -266,7 +266,7 @@ func checkAdapter() checkResult {
 	return checkResult{
 		state:  "ok",
 		name:   "adapter",
-		detail: "TP-Link WR841N v8.4 (verified), Sercomm (experimental) — not a check of your router; run `gvt detect` to probe yours",
+		detail: "TP-Link WR841N v8.4 (verified), Sercomm (experimental), Universal UPnP IGD (read-only) — not a check of your router",
 	}
 }
 

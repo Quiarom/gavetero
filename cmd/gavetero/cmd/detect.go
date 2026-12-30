@@ -23,6 +23,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Quiarom/gavetero/internal/adapters/upnpigd"
 	"github.com/spf13/cobra"
 )
 
@@ -46,6 +48,7 @@ const (
 	// (the only one we ship today) is worth trying.
 	tplinkUserRpmProbePath = "/login.htm"
 	tplinkUserRpmTimeout   = 3 * time.Second
+	availableAdaptersList  = "tplinkwr841v8, sercomm, upnpigd"
 )
 
 func newDetectCmd() *cobra.Command {
@@ -56,14 +59,10 @@ func newDetectCmd() *cobra.Command {
 		Use:   "detect [host]",
 		Short: "Identify the router on the network",
 		Long: `Probe the default gateway (or a host you pass) and
-report what Gavetero can observe about it. With no
-specific adapter for the firmware, detect returns the
-four-state vocabulary and the HTTP reachability of
-the management UI.
-
-This is the user-facing path for "any modem/router":
-you get a fast, honest report without needing a
-captured-and-validated adapter for your firmware.`,
+report what Gavetero can observe about it. Checks HTTP/HTTPS
+management UI fingerprints and universal read-only UPnP IGD
+availability so modern routers can be inspected even without a
+vendor-specific adapter.`,
 		Example: `  gvt detect
   gvt detect 192.168.0.1
   gvt detect --output json`,
@@ -112,32 +111,52 @@ type routerProbe struct {
 	Reachable        bool     `json:"reachable"`
 	ManagementUI     string   `json:"management_ui,omitempty"`
 	FamilyHint       string   `json:"family_hint,omitempty"`
+	UPnPIGD          string   `json:"upnp_igd,omitempty"`
 	AdapterAvailable string   `json:"adapter_available"`
 	Recommended      []string `json:"recommended,omitempty"`
 }
 
+func attachUPnPRecommendation(probe *routerProbe, descURL string) {
+	if descURL == "" {
+		return
+	}
+	probe.Reachable = true
+	probe.UPnPIGD = descURL
+	rec := fmt.Sprintf("UPnP IGD detected: run `gvt inspect --live --upnp --host %s` (read-only, no router password required)", probe.Host)
+	probe.Recommended = append([]string{rec}, probe.Recommended...)
+}
+
 func probeRouter(host string) routerProbe {
-	probe := routerProbe{Host: host, AdapterAvailable: "tplinkwr841v8, sercomm"}
-	// Basic reachability check.
+	probe := routerProbe{Host: host, AdapterAvailable: availableAdaptersList}
+	// Basic reachability check on :80 / :443.
 	scheme := "http"
 	conn, err := net.DialTimeout("tcp", host+":80", 2*time.Second)
 	if err != nil {
 		// Try HTTPS on 443.
 		conn, err = net.DialTimeout("tcp", host+":443", 2*time.Second)
-		if err != nil {
-			return probe
+		if err == nil {
+			scheme = "https"
 		}
-		scheme = "https"
 	}
-	conn.Close()
-	return probeRouterBaseURL(host, fmt.Sprintf("%s://%s", scheme, host))
+	if err == nil {
+		conn.Close()
+		probe = probeRouterBaseURL(host, fmt.Sprintf("%s://%s", scheme, host))
+	}
+
+	// Probe universal read-only UPnP IGD (bounded timeout).
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	defer cancel()
+	if descURL, ok := upnpigd.Discover(ctx, host); ok {
+		attachUPnPRecommendation(&probe, descURL)
+	}
+	return probe
 }
 
 func probeRouterBaseURL(host, baseURL string) routerProbe {
 	probe := routerProbe{
 		Host:             host,
 		Reachable:        true,
-		AdapterAvailable: "tplinkwr841v8, sercomm",
+		AdapterAvailable: availableAdaptersList,
 	}
 	client := &http.Client{Timeout: tplinkUserRpmTimeout}
 
@@ -253,6 +272,9 @@ func renderDetectHuman(stdout io.Writer, host string, p routerProbe) {
 	}
 	if p.FamilyHint != "" {
 		fmt.Fprintf(stdout, "  family hint:   %s\n", p.FamilyHint)
+	}
+	if p.UPnPIGD != "" {
+		fmt.Fprintf(stdout, "  UPnP IGD:      %s (read-only, no password needed)\n", p.UPnPIGD)
 	}
 	fmt.Fprintf(stdout, "  adapters:      %s\n", p.AdapterAvailable)
 	if len(p.Recommended) > 0 {

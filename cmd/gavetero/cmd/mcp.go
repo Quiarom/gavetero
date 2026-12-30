@@ -43,6 +43,7 @@ const (
 
 type mcpOptions struct {
 	Live               bool
+	UPnP               bool
 	Host               string
 	RouterUser         string
 	RouterPasswordFile string
@@ -64,10 +65,13 @@ By default, gvt mcp runs in safe mock mode using the built-in
 sample router so you can try it immediately. Pass --live --host <ip>
 to inspect a real router on your LAN (supply the router password via
 GAVETERO_ROUTER_PASSWORD or --router-password-file so stdin stays
-dedicated to MCP JSON-RPC).
+dedicated to MCP JSON-RPC), or pass --live --upnp --host <ip> to
+read WAN status, device identity, and active port mappings via
+universal read-only UPnP IGD with no router password required.
 
 All tools are strictly read-only and annotated with readOnlyHint=true.`,
 		Example: `  gvt mcp
+  gvt mcp --live --upnp --host 192.168.1.1
   GAVETERO_ROUTER_PASSWORD=... gvt mcp --live --host 192.168.1.1
   gvt integrations mcp claude-code`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -76,6 +80,8 @@ All tools are strictly read-only and annotated with readOnlyHint=true.`,
 	}
 	cmd.Flags().BoolVar(&opts.Live, "live", false,
 		"observe a real router on the LAN (default uses built-in sample router)")
+	cmd.Flags().BoolVar(&opts.UPnP, "upnp", false,
+		"use universal read-only UPnP IGD adapter (no router password needed; used with --live)")
 	cmd.Flags().StringVar(&opts.Host, "host", "",
 		"router IP address for --live mode (e.g. 192.168.1.1)")
 	cmd.Flags().StringVar(&opts.RouterUser, "router-user", "admin",
@@ -121,7 +127,7 @@ func (b *sidecarMCPBackend) Detect(host string) routerProbe {
 		}
 	}
 	if target == "" {
-		return routerProbe{Host: "", Reachable: false, AdapterAvailable: "tplinkwr841v8, sercomm"}
+		return routerProbe{Host: "", Reachable: false, AdapterAvailable: availableAdaptersList}
 	}
 	return probeRouter(target)
 }
@@ -154,13 +160,17 @@ func (b *sidecarMCPBackend) ensureStarted(ctx context.Context) (string, *http.Cl
 		if b.opts.Host == "" {
 			return "", nil, errors.New("--live requires --host <router-ip>")
 		}
-		password, err = readMCPRouterPassword(b.opts.RouterPasswordFile)
-		if err != nil {
-			return "", nil, err
-		}
-		sidecarArgs = []string{"serve", "--host", b.opts.Host, "--addr", addr, "--password-stdin"}
-		if b.opts.RouterUser != "" {
-			sidecarArgs = append(sidecarArgs, "--username", b.opts.RouterUser)
+		if b.opts.UPnP {
+			sidecarArgs = []string{"serve", "--host", b.opts.Host, "--addr", addr, "--upnp"}
+		} else {
+			password, err = readMCPRouterPassword(b.opts.RouterPasswordFile)
+			if err != nil {
+				return "", nil, err
+			}
+			sidecarArgs = []string{"serve", "--host", b.opts.Host, "--addr", addr, "--password-stdin"}
+			if b.opts.RouterUser != "" {
+				sidecarArgs = append(sidecarArgs, "--username", b.opts.RouterUser)
+			}
 		}
 	} else {
 		sidecarArgs = []string{"serve", "--mock", "--addr", addr}
