@@ -105,6 +105,34 @@ func TestRenderInspectHuman(t *testing.T) {
 			})
 		}
 	}
+	t.Run("flattens untrusted device fields and deduplicates aliases", func(t *testing.T) {
+		observations := map[string]domain.Observation[json.RawMessage]{
+			"device": {
+				State: domain.Mock, Reason: "read", Provenance: domain.ProvenanceFixture,
+				Data: json.RawMessage(`{"vendor":"TP-Link","model":"TL-WR841N/ND","hardwareVersion":{"value":"WR841N v8","trust":"untrusted","source":"router:status"}}`),
+			},
+			"status":  {State: domain.Mock, Reason: "read", Provenance: domain.ProvenanceFixture, Data: json.RawMessage(`{"wanStatus":"connected"}`)},
+			"clients": {State: domain.Mock, Reason: "read", Provenance: domain.ProvenanceFixture, Data: json.RawMessage(`[]`)},
+			"capabilities": {
+				State: domain.Mock, Reason: "read", Provenance: domain.ProvenanceFixture,
+				Data: json.RawMessage(`{"wireless":"unsupported_or_unverified","wireless_security":"unsupported_or_unverified","dmz":"unsupported_or_unverified","dmz_state":"unsupported_or_unverified","remote_management":"unsupported_or_unverified","remote-management":"unsupported_or_unverified"}`),
+			},
+		}
+		var out bytes.Buffer
+		if err := renderInspectHuman(&out, observations, inspectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		text := out.String()
+		if strings.Contains(text, "map[") {
+			t.Fatalf("raw Go map leaked into human inspect output:\n%s", text)
+		}
+		if !strings.Contains(text, "~ WR841N v8") {
+			t.Fatalf("expected flattened untrusted hardwareVersion:\n%s", text)
+		}
+		if strings.Contains(text, "wireless_security") || strings.Contains(text, "dmz_state") || strings.Contains(text, "remote_management") {
+			t.Fatalf("duplicate capability aliases should be collapsed:\n%s", text)
+		}
+	})
 	t.Run("malformed data", func(t *testing.T) {
 		observations := map[string]domain.Observation[json.RawMessage]{
 			"device":       {Data: json.RawMessage(`{`)},

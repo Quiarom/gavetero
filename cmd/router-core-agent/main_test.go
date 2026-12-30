@@ -188,8 +188,8 @@ func TestRunStub_HappyPath(t *testing.T) {
 	if !strings.Contains(result.Answer, opts.openrouterKeyEnv) {
 		t.Errorf("Answer should explain how to enable live mode: %q", result.Answer)
 	}
-	if !strings.Contains(result.Answer, "MiniMax") {
-		t.Errorf("Answer should mention MiniMax: %q", result.Answer)
+	if !strings.Contains(result.Answer, "gvt connect") {
+		t.Errorf("Answer should guide user to gvt connect: %q", result.Answer)
 	}
 	if len(result.Steps) != 3 {
 		t.Errorf("Steps: got %d, want 3 (wireless, wps, remote-management)", len(result.Steps))
@@ -225,9 +225,17 @@ func TestExecuteQuestion_StubMode(t *testing.T) {
 	if result.Mode != "stub" {
 		t.Errorf("Mode: got %q, want %q", result.Mode, "stub")
 	}
-	if !strings.Contains(result.Answer, "GMI_SERVING_API_KEY") || !strings.Contains(result.Answer, "sin --dry-run") ||
-		strings.Contains(result.Answer, "OPENROUTER_API_KEY") || strings.Contains(result.Answer, "no está configurada") {
-		t.Errorf("Answer should explain how to leave dry-run without claiming the key is missing: %q", result.Answer)
+	if !strings.Contains(result.Answer, "GMI_SERVING_API_KEY") || !strings.Contains(result.Answer, "without --dry-run") ||
+		!strings.Contains(result.Answer, "gvt connect") ||
+		strings.Contains(result.Answer, "OPENROUTER_API_KEY") || strings.Contains(result.Answer, "MiniMax") {
+		t.Errorf("Answer should explain how to leave dry-run in English without MiniMax lock-in: %q", result.Answer)
+	}
+	esResult, err := executeQuestion(context.Background(), opts, "¿Está expuesto mi Wi-Fi?")
+	if err != nil {
+		t.Fatalf("executeQuestion (es): %v", err)
+	}
+	if !strings.Contains(esResult.Answer, "sin --dry-run") || !strings.Contains(esResult.Answer, "gvt connect") {
+		t.Errorf("Spanish question should receive Spanish dry-run guidance: %q", esResult.Answer)
 	}
 	if len(result.Steps) == 0 {
 		t.Errorf("Steps: stub must produce >=1 step (got 0)")
