@@ -9,7 +9,7 @@ import (
 func TestRunDoctor(t *testing.T) {
 	var out, stderr bytes.Buffer
 	if err := runDoctor(&out, &stderr); err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v\noutput:\n%s", err, out.String())
 	}
 	for _, want := range []string{
 		"Installation checks only; no router observations.",

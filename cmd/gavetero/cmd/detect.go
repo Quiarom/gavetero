@@ -179,7 +179,7 @@ func probeRouterBaseURL(host, baseURL string) routerProbe {
 			probe.ManagementUI = "modern TP-Link web UI"
 			probe.FamilyHint = "tplink-modern"
 			probe.Recommended = []string{
-				"Modern TP-Link (Archer/Deco) adapter is on the roadmap — help us ship it by sharing a sanitized capture in GitHub Issue #3",
+				"Modern TP-Link (Archer/Deco) full adapter is on the roadmap — run `gvt capture " + host + "` to create a sanitized capture for GitHub Issue #3",
 				"Meanwhile, try `gvt inspect` (built-in sample router) or `gvt mcp` with Claude/Cursor",
 			}
 			return probe
@@ -201,7 +201,7 @@ func probeRouterBaseURL(host, baseURL string) routerProbe {
 		probe.ManagementUI = "modern TP-Link web UI"
 		probe.FamilyHint = "tplink-modern"
 		probe.Recommended = []string{
-			"Modern TP-Link (Archer/Deco) adapter is on the roadmap — help us ship it by sharing a sanitized capture in GitHub Issue #3",
+			"Modern TP-Link (Archer/Deco) full adapter is on the roadmap — run `gvt capture " + host + "` to create a sanitized capture for GitHub Issue #3",
 			"Meanwhile, try `gvt inspect` (built-in sample router) or `gvt mcp` with Claude/Cursor",
 		}
 	case strings.Contains(lower, "tp-link") || strings.Contains(lower, "wr841"):
@@ -215,25 +215,25 @@ func probeRouterBaseURL(host, baseURL string) routerProbe {
 		probe.ManagementUI = "ASUS router web UI"
 		probe.FamilyHint = "asus"
 		probe.Recommended = []string{
-			"Gavetero does not have an ASUS adapter yet — open a 'New Router Support' issue on GitHub to vote or share a sanitized capture",
+			"No dedicated ASUS adapter yet — run `gvt capture " + host + "` and attach the sanitized JSON to a 'New Router Support' issue on GitHub",
 		}
 	case strings.Contains(lower, "huawei"):
 		probe.ManagementUI = "Huawei router login page"
 		probe.FamilyHint = "huawei"
 		probe.Recommended = []string{
-			"Gavetero does not have a Huawei adapter yet — open a 'New Router Support' issue on GitHub to vote or share a sanitized capture",
+			"No dedicated Huawei adapter yet — run `gvt capture " + host + "` and attach the sanitized JSON to a 'New Router Support' issue on GitHub",
 		}
 	case strings.Contains(lower, "sagemcom") || strings.Contains(lower, "fastweb"):
 		probe.ManagementUI = "Sagemcom router login page"
 		probe.FamilyHint = "sagemcom"
 		probe.Recommended = []string{
-			"Gavetero does not have a Sagemcom adapter yet — open a 'New Router Support' issue on GitHub to vote or share a sanitized capture",
+			"No dedicated Sagemcom adapter yet — run `gvt capture " + host + "` and attach the sanitized JSON to a 'New Router Support' issue on GitHub",
 		}
 	default:
 		probe.ManagementUI = "unknown router web UI"
 		probe.FamilyHint = "unknown"
 		probe.Recommended = []string{
-			"No built-in adapter matched yet — open a 'New Router Support' issue on GitHub with your router model to help us add it",
+			"No dedicated adapter matched yet — run `gvt capture " + host + "` and attach the sanitized JSON to a 'New Router Support' issue on GitHub",
 		}
 	}
 	return probe

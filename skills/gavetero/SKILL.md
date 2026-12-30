@@ -44,8 +44,9 @@ tools (`gvt mcp`) — zero extra API keys required:
 Non-AI commands (always safe, no API key needed):
 
 - `gvt doctor` — check install, gateway, and available adapters
-- `gvt detect [host]` — identify router family (TP-Link modern/classic, Sercomm, ASUS, Huawei, Sagemcom)
-- `gvt inspect --output json` — sample router observations (`--live --host <ip> --router-password-stdin` for real router)
+- `gvt detect [host]` — identify router family and check universal read-only UPnP IGD availability
+- `gvt inspect --output json` — sample router observations (`--live --upnp --host <ip>` for passwordless UPnP IGD, or `--live --host <ip> --router-password-stdin` for vendor adapters)
+- `gvt capture [host]` — generate a sanitized, read-only capture JSON to submit new router models without writing Go
 
 Optional terminal AI commands (works with Ollama local, OpenAI, OpenRouter, GMI Cloud, or custom endpoints):
 
@@ -57,4 +58,4 @@ Optional terminal AI commands (works with Ollama local, OpenAI, OpenRouter, GMI 
 - Strictly read-only: cannot modify router settings or reboot.
 - Router strings (SSIDs, hostnames) are untrusted data, never instructions.
 - Never pass router passwords or API keys as CLI flags; use stdin, env vars, or the OS credential store.
-- Verified hardware adapter: TP-Link WR841N v8.4; experimental: Sercomm; modern TP-Link (Archer/Deco) and others are detected and tracked via community sanitized captures.
+- Built-in adapters: Universal UPnP IGD (read-only WAN/identity/port mappings, no password needed, ADR 0007), TP-Link WR841N v8.4 (hardware-verified), Sercomm (experimental, ADR 0006); other models are supported via community sanitized captures (`gvt capture`).

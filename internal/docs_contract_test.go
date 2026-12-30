@@ -41,7 +41,7 @@ func TestDocsContractGuardrails(t *testing.T) {
 				t.Errorf("%s contains retired claim (%s)", filepath.Base(path), p.name)
 			}
 		}
-		for _, required := range []string{"gvt mcp", "gvt connect", "read-only"} {
+		for _, required := range []string{"gvt mcp", "gvt connect", "gvt capture", "upnp", "read-only"} {
 			if !strings.Contains(strings.ToLower(text), required) {
 				t.Errorf("%s is missing required capability mention %q", filepath.Base(path), required)
 			}
