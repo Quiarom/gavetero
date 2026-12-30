@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Quiarom/gavetero/internal/adapters/fixture"
+	"github.com/Quiarom/gavetero/internal/adapters/sercomm"
 	"github.com/Quiarom/gavetero/internal/adapters/tplinkwr841v8"
 	"github.com/Quiarom/gavetero/internal/domain"
 	"github.com/Quiarom/gavetero/internal/transport"
@@ -68,8 +70,8 @@ func readRouterPassword(stdinFlag bool) ([]byte, error) {
 		if term.IsTerminal(int(os.Stdin.Fd())) {
 			return nil, errors.New("--password-stdin is set but stdin is a TTY; refusing to read a password from a terminal in plaintext")
 		}
-		buf, err := io.ReadAll(os.Stdin)
-		if err != nil {
+		buf, err := bufio.NewReader(os.Stdin).ReadBytes('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("read stdin: %w", err)
 		}
 		return []byte(strings.TrimRight(string(buf), "\r\n")), nil
@@ -119,7 +121,11 @@ func runServeCommand(args []string) error {
 		if !isRFC1918OrLoopback(*host) {
 			return fmt.Errorf("refusing to observe host %q: not loopback/RFC1918", *host)
 		}
-		fmt.Fprintf(os.Stderr, "router-core serve: reading admin password from stdin (timeout 30s)\n")
+		*username = strings.TrimSpace(*username)
+		if *username == "" || len(*username) > 128 || strings.ContainsAny(*username, "\r\n") {
+			return errors.New("invalid router administrator username")
+		}
+		fmt.Fprintf(os.Stderr, "router-core serve: reading admin password from stdin\n")
 		password, err := readRouterPassword(*passwordStdin)
 		if err != nil {
 			return fmt.Errorf("read password: %w", err)
@@ -129,16 +135,32 @@ func runServeCommand(args []string) error {
 		}
 		defer zeroBytes(&password)
 
-		store := &sessionStore{password: append([]byte(nil), password...)}
+		store = &sessionStore{password: append([]byte(nil), password...)}
 		defer zeroBytes(&store.password)
 
-		liveAdapter := tplinkwr841v8.New(*host, transport.WithTimeout(*timeout))
-		loginCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := liveAdapter.Login(loginCtx, *username, string(password)); err != nil {
-			return fmt.Errorf("login: %w", err)
+		detectCtx, detectCancel := context.WithTimeout(context.Background(), 1*time.Second)
+		isSercomm := sercomm.Detect(detectCtx, *host)
+		detectCancel()
+
+		if isSercomm {
+			sa := sercomm.New(*host, transport.WithTimeout(*timeout))
+			loginCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := sa.Login(loginCtx, *username, string(password)); err != nil {
+				return fmt.Errorf("login: %w", err)
+			}
+			adapter = sa
+			fmt.Fprintf(os.Stderr, "router-core serve: detected Sercomm gateway on %s\n", *host)
+		} else {
+			ta := tplinkwr841v8.New(*host, transport.WithTimeout(*timeout))
+			loginCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := ta.Login(loginCtx, *username, string(password)); err != nil {
+				return fmt.Errorf("login: %w", err)
+			}
+			adapter = ta
+			fmt.Fprintf(os.Stderr, "router-core serve: using TP-Link WR841N adapter on %s\n", *host)
 		}
-		adapter = liveAdapter
 
 		fmt.Fprintf(os.Stderr, "router-core serve: authenticated, listening on %s\n", *addr)
 	}

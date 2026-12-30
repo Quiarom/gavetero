@@ -19,8 +19,11 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -219,16 +222,43 @@ func checkAdapter() checkResult {
 	return checkResult{
 		state:  "ok",
 		name:   "adapter",
-		detail: "TP-Link TL-WR841N/ND v8.4 support (not a check of your router)",
+		detail: "TP-Link WR841N v8.4 (verified), Sercomm (experimental) — not a check of your router; run `gvt detect` to probe yours",
 	}
 }
 
 func defaultGateway() (string, error) {
+	if runtime.GOOS == "darwin" {
+		out, err := exec.Command("route", "-n", "get", "default").Output()
+		if err != nil {
+			return "", fmt.Errorf("route -n get default: %w", err)
+		}
+		gw, err := defaultGatewayFromDarwinRouteOutput(string(out))
+		if err != nil {
+			return "", err
+		}
+		return gw + " (use --host to override)", nil
+	}
 	gw, err := defaultGatewayFromProcRoute("/proc/net/route")
 	if err != nil {
 		return "", err
 	}
 	return gw + " (use --host to override)", nil
+}
+
+// defaultGatewayFromDarwinRouteOutput parses the output of
+// `route -n get default` on macOS and extracts the gateway IP.
+func defaultGatewayFromDarwinRouteOutput(out string) (string, error) {
+	for _, line := range strings.Split(out, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "gateway:") {
+			continue
+		}
+		gw := strings.TrimSpace(strings.TrimPrefix(trimmed, "gateway:"))
+		if ip := net.ParseIP(gw); ip != nil && ip.To4() != nil {
+			return ip.String(), nil
+		}
+	}
+	return "", fmt.Errorf("no IPv4 gateway found in macOS route output")
 }
 
 // defaultGatewayFromProcRoute reads the Linux kernel routing table
