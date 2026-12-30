@@ -1,258 +1,200 @@
 # Gavetero
 
-> **A typed local API and an evidence-aware AI agent for legacy
-> consumer routers — without replacing the firmware.**
+> **The missing CLI, local API, and MCP server for your home router. See who's connected, check if your Wi-Fi is exposed, and ask your AI — read-only, local-first, all in one Go binary.**
 
 [![CI](https://github.com/Quiarom/gavetero/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
 [![Go 1.25+](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Read-Only](https://img.shields.io/badge/Mode-Read--Only-22c55e)](internal/architecture_test.go)
 
-Gavetero turns an aging router dashboard into a typed local API
-that you (or an AI agent) can investigate. The runtime is
-read-only: it never mutates the router. Unknown is reported
-as unknown — never as false.
+---
 
-## Why
+## Why Gavetero?
 
-Most home routers still expose a 2014-era web UI. The
-credentials are `admin/admin` (or whatever the user set), the
-firmware is EOL, and the only "API" is the HTML the user
-sees in their browser. An LLM tool that wants to answer
-"is my network exposed?" has nothing structured to read.
+Whether you run a **modern TP-Link Archer** in your homelab or an **older ISP router** at home, almost no consumer router gives you a clean CLI, a local JSON API, or an MCP server.
 
-Gavetero gives that LLM a typed surface, a model-aware
-sidecar, and a model that knows how to use both. The router
-keeps running its old firmware. Gavetero never touches it.
+To answer simple questions — *"Who is on my Wi-Fi?"*, *"Is remote management or WPS open?"*, *"Is my WAN up?"* — you usually have to fight a slow web UI, install a cloud phone app, or risk flashing custom firmware.
 
-## How
+Gavetero gives your router a safe, local interface **without touching its firmware**:
 
-Gavetero is a single Go binary that embeds the runtime and
-the agent sidecar. The CLI spawns them as needed:
+- **Looks, never touches.** Strictly read-only — it can never change settings, reboot, or brick your router.
+- **Never guesses.** If Gavetero can't read a setting on your router, it tells you *"I couldn't check this"* — never *"safe"*.
+- **Stays on your network.** Runs locally on your machine. Your router password is read from stdin/env and cleared from memory; weird device names on your Wi-Fi can't trick your AI.
+- **Bring your own AI (or skip AI completely).** Plug `gvt mcp` directly into **Claude Code, Cursor, Hermes, OpenCode, or OpenClaw** with zero extra API keys — or run `gvt connect` to pick **Ollama (100% local), OpenAI, OpenRouter, GMI Cloud**, or any OpenAI-compatible endpoint.
 
-```text
-┌──────────────────────────────────────────────────┐
-│                      gvt                          │
-│  ┌────────────┐    ┌────────────────────┐         │
-│  │ router-core│    │   router-core-agent │         │
-│  │  (HTTP API)│◄──│  (M3 / M2.7 via GMI) │         │
-│  └────────────┘    └────────────────────┘         │
-│         ▲                                          │
-│         │ http (real router OR fixture)            │
-└─────────┼──────────────────────────────────────────┘
-          │
-   ┌──────┴───────┐
-   │  TP-Link    │   ← real router on the LAN
-   │  WR841N     │      OR the mock test data
-   │  or other   │      for first-time use
-   └─────────────┘
-```
+---
 
-The runtime reads the router's web UI over HTTP, parses
-it into typed live observations (the four knowledge states:
-`verified`, `absent`, `unsupported_or_unverified`, `unavailable`),
-and exposes those via `http://127.0.0.1:8484/v0/...`.
-See the [draft /v0 observation contract](docs/CONTRACT_V0.md) for the
-shared HTTP, CLI, and agent result format.
-The agent, called by the model, decides which observation
-to request next. The model reasons about the answer;
-the runtime enforces the evidence.
+## Try it in 10 seconds (no router or API key needed)
 
-## Honest defaults
+### 1. Install (Linux & macOS — amd64 / arm64)
 
-Gavetero does not invent. The runtime is read-only.
-The live four-state vocabulary means:
-
-- `verified` — the named source yielded usable data
-- `absent` — no observation was present; this does not mean the feature is off
-- `unsupported_or_unverified` — support for this observation is not verified
-- `unavailable` — the observation could not be obtained or interpreted
-
-The default mode replays the embedded mock test data from
-`fixtures/synthetic/tplink-wr841n-v8`, with no checkout required.
-Fixtures are not hardware evidence. An explicit `--mock-fixture` path
-on the runtime overrides the embedded set. With `--live --host X`,
-the CLI reads from the router at X.
-
-## Install
-
-The user-facing install is one command. No sudo, no Go,
-no system packages:
+One command, no sudo, no Go required, SHA-256 checksum verified:
 
 ```sh
 curl -sSf https://raw.githubusercontent.com/Quiarom/gavetero/main/install.sh | bash
 ```
 
-This downloads the prebuilt single binary for your platform
-(Linux/amd64 only), verifies its SHA-256 checksum, installs it to
-`~/.local/bin/gavetero` with a `gvt` symlink, and prints
-the PATH hint if needed.
+*(Building from source? Run `make install-user`.)*
 
-For developers working in the repo:
+### 2. Inspect the built-in sample router
 
 ```sh
-make install-user
+gvt inspect
 ```
 
-## Quick start (real router)
+Every fresh install ships with sample router data embedded inside the binary, clearly labeled `mock` so you can test the CLI, JSON output, and MCP flow before pointing it at a real router.
+
+### 3. Plug into Claude Code, Cursor, Hermes, or OpenClaw (MCP — zero API keys)
 
 ```sh
-# 1. One-time setup: store your GMI Cloud API key in the OS
-#    credential store. No plaintext config, no env vars required.
-gvt setup
+# Claude Code (one command)
+claude mcp add gavetero -- gvt mcp
 
-# 2. Confirm the install is healthy.
+# Or print the JSON config for Cursor, Claude Desktop, Hermes, OpenCode, or OpenClaw
+gvt integrations mcp json
+```
+
+All 5 MCP tools (`detect_router`, `inspect_router`, `list_clients`, `check_security_surface`, `doctor_local_env`) are annotated `readOnlyHint: true` and `destructiveHint: false`.
+
+### 4. Inspect your real router (read-only)
+
+```sh
+# Check your local environment and gateway (works on Linux + macOS, ignores VPN interfaces)
 gvt doctor
-#   Installation checks only; no router observations. Default inspect uses mock test data, not a real router.
-#   ✓ CLI installation
-#   ✓ config location
-#   ✓ GMI key                  from OS credential store
-#   ✓ default gateway          192.168.1.1
-#   ✓ router observation
-#   ✓ adapter
-#   Result: 6 ok, 0 warn, 0 fail
 
-# 3. Identify any router on the network (real or unknown).
-gvt detect 192.168.1.1
-#   Gavetero Detect: 192.168.1.1
-#   ================
-#     reachability:  reachable
-#     family hint:   tplink-userrpm
+# Identify what kind of router is on your network
+gvt detect
 
-# 4. Read the live observations. Provide your router password
-#    via stdin (never via --password). Other vendors' default
-#    username can be set with --router-user.
+# Read live data from your router (password via stdin, never via --password flag)
 echo "$ROUTER_ADMIN_PASSWORD" | \
   gvt inspect --live --host 192.168.1.1 --router-password-stdin
-
-# 5. Ask a question. The model (MiniMax M3 default, M2.7
-#    fallback) calls gvt inspect with different capabilities,
-#    then synthesises a Spanish answer with the four-state
-#    vocabulary and explicit evidence limits.
-gvt ask "¿Qué tan expuesta está mi red Wi-Fi?"
 ```
 
-## Quick start (no router, first try)
+### 5. Optional: ask questions directly in your terminal (`gvt connect` + `gvt ask`)
 
 ```sh
-# Replay the embedded mock test data from any directory.
-# No GMI key or router required.
-gvt inspect
-#   Mode:  mock (test data, not a real router)
-#   device: mock (read device identity; fixture)
-#   status: mock (read router status; fixture)
-#   clients: mock (read DHCP lease rows; fixture)
-#   capabilities: mock (summarized observation states; entries are independent; fixture)
-#   ...
-#   Read your real router: gvt inspect --live --host <router-ip>
+# Interactive menu: choose Ollama (100% local), OpenAI, OpenRouter, GMI Cloud, or custom
+gvt connect
 
-gvt integrations install hermes
-#   ✓ Installed Gavetero skill to /home/you/.hermes/skills/gavetero/SKILL.md
+# Or configure local Ollama in one command (no API key needed)
+gvt connect --provider ollama --model qwen2.5:7b
 
-gvt ask "Is my Wi-Fi exposed?" --dry-run
-#   Tools called: 3
-#     1. get_security /v0/security/wireless -> 404
-#     2. get_security /v0/security/wps -> 404
-#     3. get_security /v0/security/remote-management -> 404
-#   Model: MiniMaxAI/MiniMax-M3
-#   Mode:  mock
+# Ask in English, Spanish, or any language — answers match your question's language
+gvt ask "Is my Wi-Fi exposed?"
+gvt ask "Who is connected right now?" --live --host 192.168.1.1 --router-password-stdin
 ```
 
-`--dry-run` uses the deterministic agent without calling GMI Cloud.
-With `gvt ask --output jsonl`, each invocation emits one compact chat result;
-the observation envelopes are in `steps[].result`.
+---
 
-## Commands
+## The Router Check Scene (why "unknown" is never "safe")
+
+Imagine you ask an AI assistant: *"Is WPS or remote management turned on in my router?"*
+
+1. Gavetero queries your router's local management endpoints in read-only mode.
+2. Your router returns DHCP clients and WAN status, but responds `HTTP 501` on the WPS and remote-management endpoints.
+3. A naive script or LLM sees "no data" and reassures you: *"WPS is off, your network looks safe!"*
+4. **Gavetero refuses to guess.** It marks those checks as `unsupported_or_unverified` and tells you clearly what it **did** verify and what it **could not** check.
+
+---
+
+## Supported Routers
+
+Gavetero is built for **both modern and older home routers** — no firmware replacement needed. We only mark a router as **Verified** once its login and read-only parsing are proven against real hardware captures:
+
+| Router family | Status | Notes |
+| :--- | :--- | :--- |
+| **Built-in Sample Router** | Ready out of the box | Embedded mock data for instant CLI / MCP / Dashboard testing |
+| **TP-Link WR841N / userRpm** | Verified (hardware) | Read-only status, identity, DHCP clients, capability matrix |
+| **Sercomm (AT904X & ISP gateways)** | Experimental (ADR 0006) | Auto-detected via `/data/user_lang.json`; read-only JSON-RPC |
+| **Modern TP-Link (Archer / Deco)** | On roadmap ([Issue #3](https://github.com/Quiarom/gavetero/issues/3)) | Detected by `gvt detect`; needs sanitized capture to verify |
+| **ASUS / Huawei / Sagemcom / others** | Community-driven | Detected by `gvt detect`; add yours with a sanitized capture |
+
+> **Don't see your router yet?** Run `gvt detect <your-router-ip>` and open a [**New Router Support**](https://github.com/Quiarom/gavetero/issues/new?template=router_capture.yml) issue to vote or submit a sanitized capture (no passwords, cookies, or tokens) — you don't need to write Go to help add your router.
+
+---
+
+## Web Landing Page, Local Dashboard & Desktop App
+
+Gavetero also includes a web UI (`frontend/`) with:
+- **Overview & Interactive `/v0` API Explorer** (try the JSON response format right in your browser)
+- **Local Dashboard** (inspect WAN status, DHCP leases, and honest capability badges against sample data or `router-core serve`)
+- **AI Assistant view** + optional **Tauri Desktop shell** (`frontend/src-tauri`)
+
+```sh
+cd frontend && npm install && npm run dev
+```
+
+---
+
+## CLI Reference
 
 ```text
-gvt version        # the build version
-gvt setup          # store the GMI Cloud API key (one time)
-gvt doctor         # 6 install checks, no network
-gvt inspect        # router observations (mock by default, --live to use a real router)
-gvt detect [host]  # identify a router on the network, family hint
-gvt ask <question> # run a question through MiniMax M3 (--dry-run for the stub)
-gvt integrations install <hermes|opencode|omp>
-                  # install the Gavetero skill for an agent runtime
+gvt inspect                              # read router state (sample router by default, --live for real router)
+gvt detect [host]                        # check reachability and identify router family
+gvt doctor                               # check CLI, config, AI provider, gateway, and adapters (no router contact)
+gvt mcp [--live --host <ip>]             # run read-only stdio MCP server (zero API key needed)
+gvt connect / gvt auth                   # interactive provider menu (Ollama, OpenAI, OpenRouter, GMI, custom)
+gvt auth status | logout                 # inspect or remove stored API keys from OS keyring
+gvt ask "<question>" [--dry-run]         # ask a plain-language question via your connected AI provider
+gvt integrations install <agent>         # install SKILL.md for claude-code, cursor, hermes, opencode, openclaw, omp
+gvt integrations mcp [client]            # print ready-to-paste MCP config snippet
+gvt version                              # print build version
 ```
 
-## Live states and mock test data
+---
 
-Every live observation the runtime produces carries one of four
-states. The agent reasons about the answer based on this
-vocabulary. Mock test data is separate: every mock observation includes
-`mode: "mock"` and `provenance: "fixture"`. Successful mock reads use
-`state: "mock"`, never `state: "verified"`; missing, unsupported, and failed
-reads retain their respective states. Human output uses `mock`,
-`mock/absent`, `mock/unsupported_or_unverified`, or `mock/unavailable`.
+## Under the Hood (For Engineers)
+
+### Architecture
+
+Gavetero compiles into a single static Go binary (`CGO_ENABLED=0`) that embeds its local HTTP runtime (`router-core`), reasoning sidecar (`router-core-agent`), sample fixtures, and installable agent skill:
+
+```text
+┌────────────────────────────────────────────────────────────────┐
+│                          gvt / gavetero                        │
+│  ┌──────────────┐   ┌──────────────────┐   ┌────────────────┐  │
+│  │  router-core │◄──│  gvt mcp (stdio) │   │ router-core-   │  │
+│  │  (HTTP /v0)  │◄──│  or gvt inspect  │   │ agent (BYO LLM)│  │
+│  └──────▲───────┘   └──────────────────┘   └────────────────┘  │
+│         │ read-only local HTTP (loopback / RFC1918 only)       │
+└─────────┼──────────────────────────────────────────────────────┘
+          │
+   ┌──────┴────────────────────────┐
+   │  Home Router (Modern or Old)  │  ← real router on LAN
+   │  TP-Link / Sercomm / Sample   │     or embedded mock data
+   └───────────────────────────────┘
+```
+
+### The 4-State Observation Contract (`/v0`)
+
+Every live observation follows the [v0 observation contract](docs/CONTRACT_V0.md) and carries one of four explicit states (mock responses always carry `mode: "mock"`, `provenance: "fixture"`, and `state: "mock"` — never `verified`):
 
 | State | Meaning | Example |
-|---|---|---|
-| `verified` | live source yielded usable data | firmware version read from the router |
-| `absent` | no observation was present | a read DHCP list contained no rows |
-| `unsupported_or_unverified` | support is not verified | provisional Wi-Fi fields |
-| `unavailable` | read or interpretation failed | timeout connecting to the router |
+| :--- | :--- | :--- |
+| `verified` | Live router returned usable data | Firmware version read from router |
+| `absent` | Source was read and had no entries | Empty observed DHCP lease list |
+| `unsupported_or_unverified` | Router or adapter doesn't verify this yet | HTTP 501 on WPS or unverified capability |
+| `unavailable` | Network or parse error | Timeout reaching router IP |
 
-Mock observations keep `provenance: "fixture"` even when test data is
-missing; this identifies the test context, not evidence of a router read.
-The default demo fixtures and the installable skill are embedded in the
-binary; neither requires a checkout at runtime.
+### Honest Proof (Automated Guardrails)
 
-## Architecture
+Security and honesty guarantees are enforced automatically in CI on every PR:
 
-The runtime is the only place that talks to the router. It
-is one binary with one parser per verified router family.
-Today: `tplinkwr841v8`. Adding a new family means writing
-a new `internal/adapters/<vendor>/` package, implementing
-the `domain.RouterAdapter` interface, and registering it.
-The agent discovers which adapter to use via the family hint
-that `gvt detect` reports.
+- **Read-only enforcement:** [`internal/architecture_test.go`](internal/architecture_test.go) fails CI if mutating HTTP calls (`POST`/`PUT`/`DELETE`) enter router runtime paths (with a narrow, audited read-only JSON-RPC exemption for Sercomm documented in [ADR 0006](docs/adr/0006-sercomm-read-adapter.md)).
+- **Secret boundary enforcement:** [`internal/secret_boundary_test.go`](internal/secret_boundary_test.go) asserts that router passwords, Wi-Fi PSKs, WPS PINs, cookies, and session tokens never appear in model-facing JSON.
+- **Untrusted input isolation:** Router strings (SSIDs, DHCP hostnames, firmware labels) are wrapped in `domain.Untrusted` so LAN devices cannot prompt-inject your AI.
+- **Supply-chain transparency:** Every tagged release publishes **SHA-256 checksums**, **SPDX SBOMs**, and **GitHub build provenance attestations** for Linux & macOS (`amd64` / `arm64`).
+- **No doc drift:** [`internal/docs_contract_test.go`](internal/docs_contract_test.go) checks in CI that documentation never advertises retired limitations or removed commands.
 
-The agent is a thin orchestrator over the runtime. It uses
-`http.Client` against the runtime's `127.0.0.1:<port>` HTTP
-API. The model reasons; the runtime enforces the evidence.
-
-## Safety
-
-- **Read-only by construction.** The runtime never sends a
-  mutating request to the router. An architecture test
-  enforces no `POST`/`PUT`/`DELETE` in the runtime path
-  (`internal/architecture_test.go`).
-- **Loopback or RFC1918 only.** The runtime refuses to start
-  on a non-loopback address. The agent refuses to bind to
-  `0.0.0.0`.
-- **2 MiB response body cap.** Anything larger is truncated.
-- **No cross-host redirects.**
-- **Passwords are zeroed** before the runtime returns.
-  `--router-password-stdin` reads from stdin (never from argv);
-  the buffer is overwritten on return.
-- **The skill does not invent.** When the runtime reports
-  `unsupported_or_unverified`, the skill tells the model so.
-  When the runtime reports `unavailable`, the model retries
-  with a different observation or states that the evidence
-  is missing.
-
-## Development
+### Development
 
 ```sh
-make build          # compile all binaries (gavetero + sidecars + learn)
-make test          # go test ./...
-make check         # gofmt + vet + go test -race + frontend tests
-make install-user  # install gvt + gavetero to ~/.local/bin
+make build          # compile gavetero + embedded sidecars + router-core-learn
+make test           # go test ./...
+make check          # gofmt + vet + go test -race + frontend tests
+make install-user   # install gavetero + gvt symlink to ~/.local/bin
 ```
-
-The CI runs 4 jobs: `go-test`, `frontend-test`, `user-journey`
-(boots gavetero in mock mode and exercises inspect/doctor/ask
---dry-run), and `arch` (the architecture + secret-boundary
-invariants).
 
 ## License
 
-MIT.
-
-## Acknowledgements
-
-Built on top of:
-- MiniMax M3 via GMI Cloud (https://www.gmicloud.ai)
-- Cobra (https://github.com/spf13/cobra)
-- The TP-Link WR841N and its userRpm family (which the runtime
-  understands natively, and which Gavetero's first verified
-  adapter wraps)
+MIT — see [LICENSE](LICENSE).

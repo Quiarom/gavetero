@@ -21,12 +21,28 @@ export function Navbar({
     <header className="sticky top-0 z-50 border-b-2 border-neutral-800 bg-black">
       <div className="w-full flex flex-col md:flex-row items-center justify-between px-4 sm:px-6 lg:px-8 py-3 gap-3 relative">
         <div className="flex items-center self-start md:self-auto py-1">
-          <span className="font-bold text-white tracking-tight font-mono text-base sm:text-lg">
-            router-core
-          </span>
+          <button
+            type="button"
+            onClick={() => !isDesktop && setActiveTab("landing")}
+            className="font-bold text-white tracking-tight font-mono text-base sm:text-lg hover:text-primary transition-colors cursor-pointer"
+          >
+            gavetero
+          </button>
         </div>
 
         <nav className="flex items-center justify-center gap-6 sm:gap-10 font-mono text-base sm:text-lg md:absolute md:left-1/2 md:-translate-x-1/2">
+          {!isDesktop && (
+            <button
+              onClick={() => setActiveTab("landing")}
+              className={`font-black uppercase tracking-wider transition-colors cursor-pointer ${
+                activeTab === "landing"
+                  ? "text-primary"
+                  : "text-neutral-400 hover:text-white"
+              }`}
+            >
+              Inicio
+            </button>
+          )}
           <button
             onClick={() => setActiveTab("assistant")}
             className={`font-black uppercase tracking-wider transition-colors cursor-pointer ${
@@ -45,7 +61,7 @@ export function Navbar({
                 : "text-neutral-400 hover:text-white"
             }`}
           >
-            Estadísticas
+            Dashboard
           </button>
         </nav>
 
