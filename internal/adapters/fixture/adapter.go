@@ -4,19 +4,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
 
-	"github.com/Quiarom/router-core/internal/adapters/tplinkwr841v8"
-	"github.com/Quiarom/router-core/internal/domain"
+	synthetic "github.com/Quiarom/gavetero/fixtures/synthetic/tplink-wr841n-v8"
+	"github.com/Quiarom/gavetero/internal/adapters/tplinkwr841v8"
+	"github.com/Quiarom/gavetero/internal/domain"
 )
 
-type Adapter struct{ dir string }
+type Adapter struct{ files fs.FS }
 
-func New(dir string) *Adapter { return &Adapter{dir: dir} }
+func New(dir string) *Adapter {
+	if dir == "" {
+		return &Adapter{files: synthetic.Files}
+	}
+	return &Adapter{files: os.DirFS(dir)}
+}
 
 func (a *Adapter) read(name string) ([]byte, bool, error) {
-	body, err := os.ReadFile(filepath.Join(a.dir, name))
+	body, err := fs.ReadFile(a.files, name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
 	}
@@ -26,7 +32,7 @@ func (a *Adapter) read(name string) ([]byte, bool, error) {
 func (a *Adapter) Identify(context.Context) (domain.DeviceInfo, error) {
 	info := domain.DeviceInfo{
 		Vendor: "TP-Link", Model: tplinkwr841v8.ModelName, ManagementAddress: "fixture",
-		Authenticated: domain.Unknown, Provenance: domain.ProvenanceFixture,
+		Authenticated: domain.Unknown, Provenance: domain.ProvenanceAbsent,
 	}
 	if body, exists, err := a.read("status.html"); err != nil {
 		return info, err
@@ -37,6 +43,7 @@ func (a *Adapter) Identify(context.Context) (domain.DeviceInfo, error) {
 		}
 		info.FirmwareVersion = domain.NewUntrusted(firmware, "router:status")
 		info.HardwareVersion = domain.NewUntrusted(hardware, "router:status")
+		info.Provenance = domain.ProvenanceFixture
 	}
 	return info, nil
 }
@@ -111,5 +118,5 @@ func (a *Adapter) Security(context.Context) (domain.SecurityState, error) {
 }
 
 func missingStatus() domain.RouterStatus {
-	return domain.RouterStatus{Reachable: domain.Unknown, WANStatus: domain.WANUnknown, Provenance: domain.ProvenanceFixture}
+	return domain.RouterStatus{Reachable: domain.Unknown, WANStatus: domain.WANUnknown, Provenance: domain.ProvenanceAbsent}
 }

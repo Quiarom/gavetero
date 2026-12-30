@@ -3,7 +3,7 @@
 > **A typed local API and an evidence-aware AI agent for legacy
 > consumer routers — without replacing the firmware.**
 
-[![CI](https://github.com/Quiarom/router-core/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+[![CI](https://github.com/Quiarom/gavetero/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
 [![Go 1.25+](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go)](go.mod)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -42,15 +42,17 @@ the agent sidecar. The CLI spawns them as needed:
           │
    ┌──────┴───────┐
    │  TP-Link    │   ← real router on the LAN
-   │  WR841N     │      OR the embedded fixture
+   │  WR841N     │      OR the mock test data
    │  or other   │      for first-time use
    └─────────────┘
 ```
 
 The runtime reads the router's web UI over HTTP, parses
-it into typed observations (the four knowledge states:
+it into typed live observations (the four knowledge states:
 `verified`, `absent`, `unsupported_or_unverified`, `unavailable`),
 and exposes those via `http://127.0.0.1:8484/v0/...`.
+See the [draft /v0 observation contract](docs/CONTRACT_V0.md) for the
+shared HTTP, CLI, and agent result format.
 The agent, called by the model, decides which observation
 to request next. The model reasons about the answer;
 the runtime enforces the evidence.
@@ -58,19 +60,18 @@ the runtime enforces the evidence.
 ## Honest defaults
 
 Gavetero does not invent. The runtime is read-only.
-The four-state vocabulary means:
+The live four-state vocabulary means:
 
-- `verified` — the runtime read the value from the router
-- `absent` — the firmware does not implement the capability
-- `unsupported_or_unverified` — Gavetero has no parser for it
-- `unavailable` — transport failure (timeout, refused, etc.)
+- `verified` — the named source yielded usable data
+- `absent` — no observation was present; this does not mean the feature is off
+- `unsupported_or_unverified` — support for this observation is not verified
+- `unavailable` — the observation could not be obtained or interpreted
 
-The default mode uses an embedded fixture (a sanitized
-capture of a TP-Link WR841N on firmware 3.15.9) so first-time
-users can try the CLI without hardware. With `--live --host X`
-it talks to a real router at X. The fixture is real data
-(sanitized at capture time); the live mode is real data
-(read at run time). Mock data is not invented.
+The default mode replays the embedded mock test data from
+`fixtures/synthetic/tplink-wr841n-v8`, with no checkout required.
+Fixtures are not hardware evidence. An explicit `--mock-fixture` path
+on the runtime overrides the embedded set. With `--live --host X`,
+the CLI reads from the router at X.
 
 ## Install
 
@@ -78,11 +79,11 @@ The user-facing install is one command. No sudo, no Go,
 no system packages:
 
 ```sh
-curl -sSf https://raw.githubusercontent.com/Quiarom/router-core/gavetero-v0.1.0-alpha.1/install.sh | sh
+curl -sSf https://raw.githubusercontent.com/Quiarom/gavetero/main/install.sh | bash
 ```
 
 This downloads the prebuilt single binary for your platform
-(linux/darwin × amd64/arm64), installs it to
+(Linux/amd64 only), verifies its SHA-256 checksum, installs it to
 `~/.local/bin/gavetero` with a `gvt` symlink, and prints
 the PATH hint if needed.
 
@@ -101,6 +102,7 @@ gvt setup
 
 # 2. Confirm the install is healthy.
 gvt doctor
+#   Installation checks only; no router observations. Default inspect uses mock test data, not a real router.
 #   ✓ CLI installation
 #   ✓ config location
 #   ✓ GMI key                  from OS credential store
@@ -132,21 +134,32 @@ gvt ask "¿Qué tan expuesta está mi red Wi-Fi?"
 ## Quick start (no router, first try)
 
 ```sh
-# Without setup, gvt runs in mock mode using the embedded fixture
-# (a sanitized TP-Link WR841N capture). No GMI key required.
+# Replay the embedded mock test data from any directory.
+# No GMI key or router required.
 gvt inspect
-#   Mode:  mock (fixture-backed, no network)
-#   Device: TL-WR841N/ND v8.4 on firmware 3.15.9
+#   Mode:  mock (test data, not a real router)
+#   device: mock (read device identity; fixture)
+#   status: mock (read router status; fixture)
+#   clients: mock (read DHCP lease rows; fixture)
+#   capabilities: mock (summarized observation states; entries are independent; fixture)
 #   ...
+#   Read your real router: gvt inspect --live --host <router-ip>
+
+gvt integrations install hermes
+#   ✓ Installed Gavetero skill to /home/you/.hermes/skills/gavetero/SKILL.md
 
 gvt ask "Is my Wi-Fi exposed?" --dry-run
 #   Tools called: 3
-#     1. get_security /v0/security/dmz -> 404
-#     2. get_security /v0/security/forwarding -> 404
-#     3. get_security /v0/security/upnp -> 404
+#     1. get_security /v0/security/wireless -> 404
+#     2. get_security /v0/security/wps -> 404
+#     3. get_security /v0/security/remote-management -> 404
 #   Model: MiniMaxAI/MiniMax-M3
-#   Mode:  stub
+#   Mode:  mock
 ```
+
+`--dry-run` uses the deterministic agent without calling GMI Cloud.
+With `gvt ask --output jsonl`, each invocation emits one compact chat result;
+the observation envelopes are in `steps[].result`.
 
 ## Commands
 
@@ -161,24 +174,27 @@ gvt integrations install <hermes|opencode|omp>
                   # install the Gavetero skill for an agent runtime
 ```
 
-## The four-state vocabulary
+## Live states and mock test data
 
-Every observation the runtime produces carries one of four
+Every live observation the runtime produces carries one of four
 states. The agent reasons about the answer based on this
-vocabulary; the user sees the same vocabulary in the output.
+vocabulary. Mock test data is separate: every mock observation includes
+`mode: "mock"` and `provenance: "fixture"`. Successful mock reads use
+`state: "mock"`, never `state: "verified"`; missing, unsupported, and failed
+reads retain their respective states. Human output uses `mock`,
+`mock/absent`, `mock/unsupported_or_unverified`, or `mock/unavailable`.
 
 | State | Meaning | Example |
 |---|---|---|
-| `verified` | runtime read the value | SSID: TP-LINK_CBEC16 |
-| `absent` | firmware does not implement | WPS on a router without WPS |
-| `unsupported_or_unverified` | Gavetero has no parser | the userRpm page on a non-TP-Link |
-| `unavailable` | transport failure | timeout connecting to the router |
+| `verified` | live source yielded usable data | firmware version read from the router |
+| `absent` | no observation was present | a read DHCP list contained no rows |
+| `unsupported_or_unverified` | support is not verified | provisional Wi-Fi fields |
+| `unavailable` | read or interpretation failed | timeout connecting to the router |
 
-The mock mode uses the embedded fixture. Where the fixture
-parses a value, the state is `verified`. Where the firmware
-does not implement a capability, the state is `absent`. The
-agent does not invent `verified` for things the runtime
-could not read.
+Mock observations keep `provenance: "fixture"` even when test data is
+missing; this identifies the test context, not evidence of a router read.
+The default demo fixtures and the installable skill are embedded in the
+binary; neither requires a checkout at runtime.
 
 ## Architecture
 

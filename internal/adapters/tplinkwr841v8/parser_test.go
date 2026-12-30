@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Quiarom/router-core/internal/domain"
+	"github.com/Quiarom/gavetero/internal/domain"
 )
 
 const (
@@ -109,6 +109,23 @@ func TestParseWirelessSecurity_LoginPage(t *testing.T) {
 func TestParseWirelessSecurity_Empty(t *testing.T) {
 	if _, err := ParseWirelessSecurity(fixture(t, "empty.html")); !errors.Is(err, domain.ErrUnexpectedResponse) {
 		t.Fatalf("empty err=%v", err)
+	}
+}
+
+func TestParseWirelessSecurity_Incomplete(t *testing.T) {
+	if _, err := ParseWirelessSecurity([]byte(`<script>var wlanPara = new Array(0,0,3);</script>`)); !errors.Is(err, domain.ErrUnexpectedResponse) {
+		t.Fatalf("incomplete Wi-Fi observation: %v", err)
+	}
+}
+
+func TestParseDHCP_EmptyVersusMalformed(t *testing.T) {
+	result, err := ParseDHCP([]byte(`<script>var DHCPDynList = new Array();</script>`))
+	if err != nil || len(result.Clients) != 0 || result.Skipped != 0 {
+		t.Fatalf("empty lease list: %+v (%v)", result, err)
+	}
+	result, err = ParseDHCP([]byte(`<script>var DHCPDynList = new Array("test","bad-mac","192.0.2.1","00:30:00");</script>`))
+	if !errors.Is(err, domain.ErrUnexpectedResponse) || len(result.Clients) != 0 || result.Skipped != 1 {
+		t.Fatalf("malformed lease list: %+v (%v)", result, err)
 	}
 }
 

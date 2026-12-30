@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Quiarom/router-core/internal/domain"
+	"github.com/Quiarom/gavetero/internal/domain"
 )
 
 // These indices are UNVERIFIED until a sanitized DHCP capture is available.
@@ -44,6 +44,9 @@ func ParseDHCP(html []byte) (DHCPResult, error) {
 			LeaseTime:  domain.NewUntrusted(lease, "router:dhcp-client-list"),
 			Provenance: domain.ProvenanceObserved,
 		})
+	}
+	if len(result.Clients) == 0 && result.Skipped > 0 {
+		return result, domain.ErrUnexpectedResponse
 	}
 	return result, nil
 }
