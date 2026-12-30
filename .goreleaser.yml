@@ -79,8 +79,9 @@ release:
     ## Gavetero {{ .Tag }}
 
     Read-only CLI, local API, and MCP server for your home router.
-
+    {{ if .PreviousTag }}
     [Full changelog](https://github.com/Quiarom/gavetero/compare/{{ .PreviousTag }}...{{ .Tag }})
+    {{ end }}
   footer: |
     ## Install (Linux & macOS — amd64 / arm64)
 
@@ -95,7 +96,7 @@ release:
     gvt integrations mcp claude-code
     ```
 
-  prerelease: '{{ .Prerelease }}'
+  prerelease: auto
   mode: replace
 
 snapshot:

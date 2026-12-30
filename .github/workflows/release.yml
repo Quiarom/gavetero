@@ -24,7 +24,7 @@ jobs:
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v6
         with:
-          distribution: stable
+          distribution: goreleaser
           version: '~> v2'
           # Per-target sidecar hooks share an embed directory; keep builds serial.
           args: release --clean --parallelism 1
