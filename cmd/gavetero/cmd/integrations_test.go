@@ -16,7 +16,7 @@ func TestRunIntegrationsInstall(t *testing.T) {
 	if err != nil || len(want) == 0 {
 		t.Fatalf("embedded skill: %v", err)
 	}
-	for _, target := range []string{"hermes", "opencode"} {
+	for _, target := range []string{"claude-code", "cursor", "hermes", "opencode", "openclaw", "omp"} {
 		t.Run(target, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			var out bytes.Buffer
@@ -50,4 +50,22 @@ func TestRunIntegrationsInstall(t *testing.T) {
 			t.Fatal("expected a destination error")
 		}
 	})
+}
+
+func TestRunIntegrationsMCP(t *testing.T) {
+	var out bytes.Buffer
+	if err := runIntegrationsMCP(&out, "claude-code"); err != nil {
+		t.Fatalf("claude-code: %v", err)
+	}
+	if !strings.Contains(out.String(), "claude mcp add gavetero -- gvt mcp") {
+		t.Fatalf("unexpected claude-code snippet: %s", out.String())
+	}
+
+	out.Reset()
+	if err := runIntegrationsMCP(&out, "json"); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if !strings.Contains(out.String(), `"mcpServers"`) || !strings.Contains(out.String(), `"mcp"`) {
+		t.Fatalf("unexpected json snippet: %s", out.String())
+	}
 }

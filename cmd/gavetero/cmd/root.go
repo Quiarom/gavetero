@@ -54,6 +54,7 @@ false.`,
 	root.AddCommand(newDoctorCmd())
 	root.AddCommand(newIntegrationsCmd())
 	root.AddCommand(newDetectCmd())
+	root.AddCommand(newMCPCmd())
 
 	return root
 }
