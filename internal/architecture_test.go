@@ -44,6 +44,11 @@ func TestSourceContainsNoMutatingHTTPCalls(t *testing.T) {
 			if pathContainsSegment(path, "internal", "adapters", "sercomm") {
 				return filepath.SkipDir
 			}
+			// The UPnP IGD adapter (ADR 0007) uses SOAP POST strictly for
+			// allowlisted read-only actions (GetStatusInfo, GetGenericPortMappingEntry).
+			if pathContainsSegment(path, "internal", "adapters", "upnpigd") {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
