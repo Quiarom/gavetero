@@ -14,7 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
+	"sync"
 )
 
 //go:embed router-core
@@ -24,13 +24,31 @@ var Binaries embed.FS
 // Get returns the absolute path to a sidecar extracted from
 // the embedded FS to a temp directory. The first call for
 // either name extracts both sidecars; subsequent calls return
-// the cached paths.
+// the cached paths (re-extracting if the temp file was removed).
 func Get(name string) (string, error) {
-	if state.dir == "" {
-		if err := extract(); err != nil {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+
+	var target string
+	switch name {
+	case "router-core":
+		target = state.corePath
+	case "router-core-agent":
+		target = state.agentPath
+	default:
+		return "", fmt.Errorf("unknown sidecar %q", name)
+	}
+
+	if state.dir == "" || target == "" {
+		if err := extractLocked(); err != nil {
+			return "", err
+		}
+	} else if _, err := os.Stat(target); err != nil {
+		if err := extractLocked(); err != nil {
 			return "", err
 		}
 	}
+
 	switch name {
 	case "router-core":
 		return state.corePath, nil
@@ -46,9 +64,12 @@ type pkgState struct {
 	agentPath string
 }
 
-var state pkgState
+var (
+	stateMu sync.Mutex
+	state   pkgState
+)
 
-func extract() error {
+func extractLocked() error {
 	core, err := Binaries.ReadFile("router-core")
 	if err != nil {
 		return fmt.Errorf("read embedded router-core: %w (build with `make build`)", err)
@@ -72,11 +93,6 @@ func extract() error {
 		return err
 	}
 	state = pkgState{dir: dir, corePath: corePath, agentPath: agentPath}
-	// Go 1.24+: schedule cleanup at process exit. AddCleanup
-	// is preferred over SetFinalizer because the cleanup arg
-	// does not keep the parent object alive and it does not
-	// leak the temp dir on reference cycles.
-	runtime.AddCleanup(&dir, func(d string) { _ = os.RemoveAll(d) }, dir)
 	return nil
 }
 

@@ -62,10 +62,14 @@ All 5 MCP tools (`detect_router`, `inspect_router`, `list_clients`, `check_secur
 # Check your local environment and gateway (works on Linux + macOS, ignores VPN interfaces)
 gvt doctor
 
-# Identify what kind of router is on your network
+# Identify your router and check if universal read-only UPnP IGD is available
 gvt detect
 
-# Read live data from your router (password via stdin, never via --password flag)
+# Modern routers with UPnP IGD (WAN status, uptime, identity, active port mappings — NO password needed!)
+gvt inspect --live --upnp --host 192.168.1.1
+gvt mcp --live --upnp --host 192.168.1.1
+
+# Or full vendor adapter inspection (password via stdin, never via --password flag)
 echo "$ROUTER_ADMIN_PASSWORD" | \
   gvt inspect --live --host 192.168.1.1 --router-password-stdin
 ```
@@ -104,18 +108,19 @@ Gavetero is built for **both modern and older home routers** — no firmware rep
 | Router family | Status | Notes |
 | :--- | :--- | :--- |
 | **Built-in Sample Router** | Ready out of the box | Embedded mock data for instant CLI / MCP / Dashboard testing |
+| **Universal UPnP IGD (Modern & ISP routers)** | Ready (`--upnp`, ADR 0007) | Read-only WAN status, uptime, identity & active port mappings — **no router password required** |
 | **TP-Link WR841N / userRpm** | Verified (hardware) | Read-only status, identity, DHCP clients, capability matrix |
 | **Sercomm (AT904X & ISP gateways)** | Experimental (ADR 0006) | Auto-detected via `/data/user_lang.json`; read-only JSON-RPC |
-| **Modern TP-Link (Archer / Deco)** | On roadmap ([Issue #3](https://github.com/Quiarom/gavetero/issues/3)) | Detected by `gvt detect`; needs sanitized capture to verify |
-| **ASUS / Huawei / Sagemcom / others** | Community-driven | Detected by `gvt detect`; add yours with a sanitized capture |
+| **Modern TP-Link (Archer / Deco)** | UPnP baseline + full adapter roadmap ([Issue #3](https://github.com/Quiarom/gavetero/issues/3)) | Detected by `gvt detect`; run `gvt capture <ip>` to help verify full adapter |
+| **ASUS / Huawei / Sagemcom / others** | UPnP baseline + community-driven | Detected by `gvt detect`; add full adapter via `gvt capture <ip>` |
 
-> **Don't see your router yet?** Run `gvt detect <your-router-ip>` and open a [**New Router Support**](https://github.com/Quiarom/gavetero/issues/new?template=router_capture.yml) issue to vote or submit a sanitized capture (no passwords, cookies, or tokens) — you don't need to write Go to help add your router.
+> **Don't see full adapter support for your router yet?** Run **`gvt capture <your-router-ip>`** — it collects unauthenticated read-only fingerprints, automatically strips passwords, cookies, MACs, SSIDs, tokens, and public IPs, and saves a compact JSON file you can attach to a [**New Router Support**](https://github.com/Quiarom/gavetero/issues/new?template=router_capture.yml) issue without writing Go.
 
 ---
 
 ## Web Landing Page, Local Dashboard & Desktop App
 
-Gavetero also includes a web UI (`frontend/`) with:
+Gavetero also includes a bilingual (**EN / ES**) web UI (`frontend/`) with:
 - **Overview & Interactive `/v0` API Explorer** (try the JSON response format right in your browser)
 - **Local Dashboard** (inspect WAN status, DHCP leases, and honest capability badges against sample data or `router-core serve`)
 - **AI Assistant view** + optional **Tauri Desktop shell** (`frontend/src-tauri`)
@@ -129,10 +134,11 @@ cd frontend && npm install && npm run dev
 ## CLI Reference
 
 ```text
-gvt inspect                              # read router state (sample router by default, --live for real router)
-gvt detect [host]                        # check reachability and identify router family
+gvt inspect                              # read router state (sample router by default; --live --upnp for passwordless UPnP IGD)
+gvt detect [host]                        # check reachability, router family, and UPnP IGD availability
+gvt capture [host]                       # create a sanitized read-only capture JSON for adding a new router model
 gvt doctor                               # check CLI, config, AI provider, gateway, and adapters (no router contact)
-gvt mcp [--live --host <ip>]             # run read-only stdio MCP server (zero API key needed)
+gvt mcp [--live --upnp --host <ip>]      # run read-only stdio MCP server (zero API key needed)
 gvt connect / gvt auth                   # interactive provider menu (Ollama, OpenAI, OpenRouter, GMI, custom)
 gvt auth status | logout                 # inspect or remove stored API keys from OS keyring
 gvt ask "<question>" [--dry-run]         # ask a plain-language question via your connected AI provider
@@ -156,13 +162,14 @@ Gavetero compiles into a single static Go binary (`CGO_ENABLED=0`) that embeds i
 │  │  router-core │◄──│  gvt mcp (stdio) │   │ router-core-   │  │
 │  │  (HTTP /v0)  │◄──│  or gvt inspect  │   │ agent (BYO LLM)│  │
 │  └──────▲───────┘   └──────────────────┘   └────────────────┘  │
-│         │ read-only local HTTP (loopback / RFC1918 only)       │
+│         │ read-only local HTTP / UPnP IGD (RFC1918 only)       │
 └─────────┼──────────────────────────────────────────────────────┘
           │
-   ┌──────┴────────────────────────┐
-   │  Home Router (Modern or Old)  │  ← real router on LAN
-   │  TP-Link / Sercomm / Sample   │     or embedded mock data
-   └───────────────────────────────┘
+   ┌──────┴─────────────────────────────┐
+   │  Home Router (Modern or Old)       │  ← real router on LAN
+   │  UPnP IGD / TP-Link / Sercomm /    │     or embedded mock data
+   │  Built-in Sample Router            │
+   └────────────────────────────────────┘
 ```
 
 ### The 4-State Observation Contract (`/v0`)
@@ -171,8 +178,8 @@ Every live observation follows the [v0 observation contract](docs/CONTRACT_V0.md
 
 | State | Meaning | Example |
 | :--- | :--- | :--- |
-| `verified` | Live router returned usable data | Firmware version read from router |
-| `absent` | Source was read and had no entries | Empty observed DHCP lease list |
+| `verified` | Live router returned usable data | Firmware version or UPnP port mappings read from router |
+| `absent` | Source was read and had no entries | Empty observed DHCP lease list or 0 UPnP port mappings |
 | `unsupported_or_unverified` | Router or adapter doesn't verify this yet | HTTP 501 on WPS or unverified capability |
 | `unavailable` | Network or parse error | Timeout reaching router IP |
 
@@ -180,7 +187,7 @@ Every live observation follows the [v0 observation contract](docs/CONTRACT_V0.md
 
 Security and honesty guarantees are enforced automatically in CI on every PR:
 
-- **Read-only enforcement:** [`internal/architecture_test.go`](internal/architecture_test.go) fails CI if mutating HTTP calls (`POST`/`PUT`/`DELETE`) enter router runtime paths (with a narrow, audited read-only JSON-RPC exemption for Sercomm documented in [ADR 0006](docs/adr/0006-sercomm-read-adapter.md)).
+- **Read-only enforcement:** [`internal/architecture_test.go`](internal/architecture_test.go) fails CI if mutating HTTP calls (`POST`/`PUT`/`DELETE`) enter router runtime paths (with narrow, audited read-only exemptions for Sercomm JSON-RPC in [ADR 0006](docs/adr/0006-sercomm-read-adapter.md) and UPnP IGD `GetStatusInfo`/`GetGenericPortMappingEntry` allowlist in [ADR 0007](docs/adr/0007-upnp-igd-universal-adapter.md)).
 - **Secret boundary enforcement:** [`internal/secret_boundary_test.go`](internal/secret_boundary_test.go) asserts that router passwords, Wi-Fi PSKs, WPS PINs, cookies, and session tokens never appear in model-facing JSON.
 - **Untrusted input isolation:** Router strings (SSIDs, DHCP hostnames, firmware labels) are wrapped in `domain.Untrusted` so LAN devices cannot prompt-inject your AI.
 - **Supply-chain transparency:** Every tagged release publishes **SHA-256 checksums**, **SPDX SBOMs**, and **GitHub build provenance attestations** for Linux & macOS (`amd64` / `arm64`).

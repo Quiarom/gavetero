@@ -54,6 +54,7 @@ instead of guessing "safe".`,
 	root.AddCommand(newDoctorCmd())
 	root.AddCommand(newIntegrationsCmd())
 	root.AddCommand(newDetectCmd())
+	root.AddCommand(newCaptureCmd())
 	root.AddCommand(newMCPCmd())
 
 	return root

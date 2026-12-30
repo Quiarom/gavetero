@@ -10,6 +10,7 @@ import { disconnectRouter, isDesktopRuntime } from "@/lib/desktop";
 export function App() {
   const isDesktop = isDesktopRuntime();
   const [activeTab, setActiveTab] = useState(isDesktop ? "assistant" : "landing");
+  const [lang, setLang] = useState("en");
   const [isLive, setIsLive] = useState(false);
   const [wanStatus, setWanStatus] = useState("unknown");
   const [connection, setConnection] = useState(null);
@@ -42,11 +43,14 @@ export function App() {
         wanStatus={wanStatus}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
+        lang={lang}
+        setLang={setLang}
       />
 
       <main className="flex-1">
         {activeTab === "landing" ? (
           <LandingPage
+            lang={lang}
             onOpenDashboard={() => setActiveTab("telemetry")}
             onOpenAssistant={() => setActiveTab("assistant")}
           />
@@ -63,7 +67,11 @@ export function App() {
       <footer className="border-t-2 border-neutral-800 bg-black py-4 text-xs text-neutral-400 font-mono">
         <div className="w-full px-4 sm:px-6 lg:px-8 flex items-center justify-center text-center">
           <div className="flex flex-wrap items-center justify-center gap-2">
-            <span>Read-only router observations</span>
+            <span>
+              {lang === "es"
+                ? "Observaciones de router en solo lectura"
+                : "Read-only router observations"}
+            </span>
             <span className="text-neutral-600">|</span>
             <a
               href="https://x.com/QuiaromDev"

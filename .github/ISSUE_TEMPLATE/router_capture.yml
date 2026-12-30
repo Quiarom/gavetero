@@ -27,6 +27,12 @@ body:
       label: Output of `gvt detect --output json`
       description: Run `gvt detect --output json` on your local network and paste the result here (no credentials are included).
       render: json
+  - type: textarea
+    id: capture
+    attributes:
+      label: Sanitized capture (`gvt capture <router-ip>`)
+      description: Optional (recommended) — run `gvt capture <your-router-ip>` and paste or attach the generated JSON file. Gavetero automatically strips passwords, cookies, MACs, SSIDs, tokens, and public IPs.
+      render: json
   - type: checkboxes
     id: safety
     attributes:
